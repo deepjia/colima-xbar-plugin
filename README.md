@@ -10,7 +10,23 @@ Use Python 3.9+, Colima with `list --json` and `--profile`, and xbar or SwiftBar
 2. Run `make install` for xbar, or `make install PLUGIN_DIR="/your/SwiftBar/plugins"` for SwiftBar. The installer replaces the file with the same name.
 3. Refresh all plugins. The default file is `colima-plugin.30s.py`. To install manually, copy that executable into your plugin folder and use `chmod +x` if necessary.
 
-For text or symbol themes, rename the file to `colima-plugin.30s.text.py` or `colima-plugin.30s.sf_simple.py`. Legacy theme-first names are recognized by the script. Keep the interval second for hosts that read that part. Change 30s to 1m to poll less often.
+SwiftBar defaults to system symbols. For text or symbol themes, rename the file to `colima-plugin.30s.text.py` or `colima-plugin.30s.sf_simple.py`. Legacy theme-first names are recognized by the script. Keep the interval second for hosts that read that part. Change 30s to 1m to poll less often.
+
+## Everyday use
+
+The menu never starts a VM on refresh. Leave SwiftBar or xbar running, select a stopped profile and click **Start** when needed. Use **Stop** when done. Quitting the menu host does not shut down existing VMs.
+
+| Menu | What it does |
+| --- | --- |
+| Containers | See state and host ports. Open loopback HTTP ports, view logs, inspect, restart or run an interactive shell. |
+| Images | See tags and sizes, copy references, inspect, pull or remove individual entries. |
+| Disk usage | Request a fresh Docker disk usage summary on demand. |
+| Clean dangling images | Preview candidate IDs and confirm cleanup for the selected local profile. |
+| SSH in Terminal | Open an interactive VM shell in Terminal.app. |
+
+Image inventory is cached for two minutes per profile. Use **Reload images** after changes made outside the plugin. Container state is read at every refresh. Stopped profiles make no Docker calls. Logs follow the last 150 lines in Terminal. Press Ctrl+C to stop following. Shell requires a container with `sh`. The HTTP shortcut is for web services only.
+
+Cleanup checks the Docker context endpoint against the local Colima socket before and after confirmation. A changed candidate list cancels the operation. The plugin calls `docker image prune --force` only after confirmation. Docker decides which dangling images are unused at execution time. Avoid concurrent builds during cleanup. There is no bulk removal of tagged images, containers or volumes.
 
 ## Controls
 
