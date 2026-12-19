@@ -20,3 +20,20 @@ jobs:
         run: |
           make install PLUGIN_DIR="$RUNNER_TEMP/Plugin Folder"
           test -x "$RUNNER_TEMP/Plugin Folder/colima-plugin.30s.py"
+  probe:
+    runs-on: macos-15
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
+        with:
+          persist-credentials: false
+      - name: Query Virtualization.framework without starting a VM
+        run: |
+          python3 - <<'PY'
+          import runpy
+          probe = runpy.run_path("colima-plugin")["translation_status"]
+          status = probe()
+          print(status)
+          if status not in {"unsupported", "not installed", "available"}:
+              raise SystemExit("Native probe failed")
+          PY

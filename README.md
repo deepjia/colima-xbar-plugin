@@ -31,11 +31,21 @@ Cleanup checks the Docker context endpoint against the local Colima socket befor
 ## Controls
 
 - Running profiles offer Stop, Restart and Run command. Stopped profiles offer Start, Edit and start, and Delete. Transitional states are read-only. Start and stop use `colima start --profile NAME` and `colima stop --profile NAME`. Restart uses Colima's restart subcommand. Normal stops are graceful. Colima may activate a context on startup according to its configuration.
-- Editing a stopped VM applies only nonempty changes, then starts it. Choose Rosetta only during creation. Delete asks for confirmation before `colima delete --profile NAME --force`. It does not request `--data`. Back up important data first.
+- Editing a stopped VM applies only nonempty changes, then starts it. Creation offers Rosetta with VZ. For an existing stopped VZ profile use Diagnostics. Delete asks for confirmation before `colima delete --profile NAME --force`. It does not request `--data`. Back up important data first.
 - Run command uses `colima ssh --profile NAME -- PROGRAM ARG...`. Use quotes around arguments with spaces. No interactive terminal. Output is limited to 1800 characters.
 - Docker operations explicitly select the standard context `colima` for default and `colima-NAME` for others. Check `docker context ls` if a profile is missing its expected context. Custom contexts are not inferred. A Docker failure leaves VM controls available. Set `COLIMA_XBAR_DOCKER=0` in the plugin environment to skip all Docker polling.
 - Actions recheck profile state and use per-profile locks under `~/Library/Caches/colima-xbar/`. A second click cannot run concurrently in this plugin. External CLI actions do not use these locks. If an operation times out, verify `colima list --json` before retrying.
 - GUI apps may have a shorter PATH. The plugin appends common Homebrew paths. If Python is missing in the menu host, use your absolute Python 3 path in the first line. Check notification permissions if success notices are missing.
+
+## Startup diagnostics
+
+Choose **Profile → Diagnostics → Start with verbose logging** on a stopped profile. This uses `--very-verbose` and keeps the saved translation setting. A Rosetta warning can occur separately from a VM startup error. The failure dialog prioritizes fatal errors. Check **Latest Colima log** for combined standard output and standard error, then **Lima host log** for VM details if the file exists. **Show Colima Control logs** works even when a profile disappears.
+
+**Check Linux x86_64 translation** queries Apple Virtualization.framework through Swift. The check runs only on request, for an enable confirmation or after a Rosetta warning. Without a working Swift toolchain the result is unknown. It never installs Rosetta. On Apple silicon, macOS 27 includes translation for Linux VMs. Host availability alone cannot establish whether Colima enabled translation in the guest. See [Apple documentation](https://developer.apple.com/documentation/virtualization/running-intel-binaries-in-linux-vms) and [Colima issue 1069](https://github.com/abiosoft/colima/issues/1069).
+
+To isolate a warning, **Disable VZ translation and start** requests `--vz-rosetta=false` after confirmation. **Enable VZ translation and start** requests `--vz-rosetta=true`. These are for existing Apple silicon VZ profiles. Colima may persist the setting. The plugin never retries with altered options by itself.
+
+The last two lifecycle command logs per profile are stored in `~/Library/Logs/ColimaControl/` with user-only file permissions. Start, restart, stop and delete rotate these files. Save a copy before further attempts. Logs may contain sensitive paths or environment details. Review and redact them before sharing. No log uploads are performed.
 
 ## Verification
 

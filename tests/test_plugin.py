@@ -304,3 +304,112 @@ class TestPlugin(unittest.TestCase):
             "--force",
             timeout=600,
         )
+
+    def test_verbose_menu_keeps_saved_options(self):
+        self.run_cmd.return_value = json.dumps(STOP)
+        menu = self.invoke()
+        line = next(s for s in menu.splitlines() if "Start with verbose" in s)
+        self.run_cmd.side_effect = [json.dumps(STOP), "", json.dumps(UP)]
+        self.click(line)
+        args = self.run_cmd.call_args_list[-2].args
+        self.assertEqual(
+            args, ("colima", "start", "--profile", "work", "--very-verbose")
+        )
+
+    def test_translation_toggle(self):
+        for action, value in [("enable", "true"), ("disable", "false")]:
+            stopped = json.dumps(STOP)
+            self.run_cmd.side_effect = [stopped, stopped, "", json.dumps(UP)]
+            with patch.object(plugin, "translation_status", return_value="available"):
+                self.vm(action)
+            self.assertIn(
+                "--vz-rosetta=" + value, self.run_cmd.call_args_list[-2].args
+            )
+        self.assertEqual(self.ask.call_count, 2)
+
+    def test_toggle_cancel(self):
+        self.run_cmd.return_value = json.dumps(STOP)
+        self.ask.side_effect = plugin.Cancelled()
+        self.vm("disable")
+        self.run_cmd.assert_called_once_with("colima", "list", "--json")
+
+    def test_toggle_stale(self):
+        self.run_cmd.side_effect = [json.dumps(STOP), json.dumps(UP)]
+        self.vm("disable", code=1)
+        self.assertEqual(self.run_cmd.call_count, 2)
+
+    def test_probe_only(self):
+        with patch.object(sys, "platform", "darwin"):
+            self.run_cmd.side_effect = ["tools", "available"]
+            self.invoke("--diagnostic", "probe")
+        self.assertIn("Apple reports", self.report.call_args.args[0])
+        self.assertIn("VZLinuxRosettaDirectoryShare", self.run_cmd.call_args.args[-1])
+
+    def test_probe_unavailable(self):
+        with patch.object(sys, "platform", "darwin"):
+            self.run_cmd.side_effect = plugin.Error("No toolchain")
+            self.assertIn("unknown", plugin.translation_status())
+
+    def test_success_with_warning(self):
+        warning = "Unable to enable Rosetta: Rosetta2 is not installed"
+        self.run_cmd.side_effect = [json.dumps(STOP), warning, json.dumps(UP)]
+        with patch.object(plugin, "translation_status", return_value="available"):
+            self.vm("start")
+        message = self.report.call_args.args[0]
+        self.assertIn("running", message)
+        self.assertIn("Rosetta warning", message)
+
+    def test_view_log_without_profile(self):
+        plugin.save_log("work", ["colima", "start"], "info", "ok")
+        self.invoke("--vm", "work", "--diagnostic", "latest")
+        self.run_cmd.assert_called_once_with(
+            "/usr/bin/open", "-t", str(plugin.log_path("work"))
+        )
+
+
+class TestLogCapture(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.home = Path(folder.name)
+        env = patch.dict(os.environ, HOME=folder.name, COLIMA_HOME="")
+        self.addCleanup(env.stop)
+        env.start()
+        self.args = ("colima", "start", "--profile", "work")
+
+    def test_full_output_and_failure_summary(self):
+        output = (
+            "early details " + "a" * 2200 + "\n"
+            "level=warning Unable to enable Rosetta: Rosetta2 is not installed\n"
+            "level=fatal error starting vm\n"
+            "other follow-up output\n"
+        )
+        with patch.object(plugin.subprocess, "run") as proc:
+            proc.return_value.stdout = output
+            proc.return_value.returncode = 1
+            with patch.object(plugin, "translation_status", return_value="available"):
+                with self.assertRaises(plugin.Error) as caught:
+                    plugin.run(*self.args)
+        self.assertEqual(proc.call_args.kwargs["stderr"], plugin.subprocess.STDOUT)
+        self.assertIn("error starting vm", str(caught.exception))
+        self.assertIn("is available", str(caught.exception))
+        path = plugin.log_path("work")
+        self.assertTrue(path.read_text().endswith(output))
+        self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+
+    def test_timeout_retains_partial_log(self):
+        error = plugin.subprocess.TimeoutExpired(self.args, 1, output=b"partial")
+        with patch.object(plugin.subprocess, "run", side_effect=error):
+            with self.assertRaisesRegex(plugin.Error, "timed out"):
+                plugin.run(*self.args)
+        self.assertIn("partial", plugin.log_path("work").read_text())
+
+    def test_rotate_per_profile(self):
+        for value in ("first", "second", "last"):
+            plugin.save_log("work", self.args, value, "ok")
+        path = plugin.log_path("work")
+        self.assertIn("last", path.read_text())
+        self.assertIn("second", path.with_suffix(".previous.log").read_text())
+        self.assertFalse(plugin.log_path("default").exists())
+        self.assertEqual(plugin.lima_path("work").parent.name, "colima-work")
+        self.assertEqual(plugin.lima_path("default").parent.name, "colima")

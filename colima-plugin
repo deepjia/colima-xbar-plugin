@@ -5,7 +5,7 @@
 # Copyright 2021-2024, Joe Block <jpb@unixorn.net>
 #
 # <xbar.title>Colima Control</xbar.title>
-# <xbar.version>v2.0.0</xbar.version>
+# <xbar.version>v2.1.0</xbar.version>
 # <xbar.author>deepjia, Joe Block</xbar.author>
 # <xbar.author.github>deepjia,unixorn</xbar.author.github>
 # <xbar.desc>Control Colima VM</xbar.desc>
@@ -33,7 +33,7 @@ RUNNING_VM_COLOR = "#29cc00"
 # Stopped VM color (default red)
 STOPPED_VM_COLOR = "#ff0033"
 
-VERSION = "2.0.0"
+VERSION = "2.1.0"
 
 # Is plugin run in Swiftbar or not
 IN_SWIFTBAR = 'SWIFTBAR' in os.environ
@@ -88,18 +88,153 @@ def environment():
     return env
 
 
+ROSETTA_WARNING = "Unable to enable Rosetta"
+PROBE = """
+import Virtualization
+#if arch(arm64)
+if #available(macOS 13.0, *) {
+    switch VZLinuxRosettaDirectoryShare.availability {
+    case .installed: print("available")
+    case .notInstalled: print("not installed")
+    case .notSupported: print("unsupported")
+    @unknown default: print("unknown")
+    }
+} else {
+    print("unsupported")
+}
+#else
+print("unsupported")
+#endif
+"""
+
+
+def translation_status():
+    """Query the host on demand only. Never install software or start a guest."""
+    if sys.platform != "darwin":
+        return "unsupported"
+    try:
+        run("/usr/bin/xcode-select", "-p", timeout=3)
+        result = run("/usr/bin/xcrun", "swift", "-e", PROBE, timeout=45)
+        if result in ("available", "unsupported", "not installed"):
+            return result
+    except Error:
+        pass
+    return "unknown"
+
+
+def translation_note():
+    status = translation_status()
+    if status == "available":
+        return ("Apple reports Linux x86_64 translation is available. "
+                "Colima may still skip it. This check does not verify guest activation.")
+    if status == "unknown":
+        return ("Host check unavailable. The probe needs Swift command line tools. "
+                "On Apple silicon, macOS 27 includes Linux translation.")
+    return f"Apple reports Linux x86_64 translation: {status}."
+
+
+def log_dir():
+    return Path.home() / "Library/Logs/ColimaControl"
+
+
+def log_path(vm):
+    return log_dir() / (profile(vm) + ".log")
+
+
+def lima_path(vm):
+    root = Path(os.getenv("COLIMA_HOME") or Path.home() / ".colima")
+    return root / "_lima" / context(vm) / "ha.stderr.log"
+
+
+def save_log(vm, args, output, outcome):
+    path = log_path(vm)
+    try:
+        path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent,
+                                         delete=False) as f:
+            f.write(f"{time.strftime('%Y-%m-%d %H:%M:%S %z')}  {outcome}\n")
+            f.write(shlex.join(args) + "\n\n" + output)
+        if path.exists():
+            path.replace(path.with_suffix(".previous.log"))
+        os.replace(f.name, path)
+        return f"Log: {path}"
+    except OSError as exc:
+        return f"Cannot save log: {exc}"
+
+
+def startup_error(vm, outcome, output, location):
+    lines = [line.strip() for line in output.splitlines() if line.strip()]
+    fatal = [line for line in lines if re.search(r"level=(fatal|error)\b", line)]
+    other = [line for line in lines if "rosetta" not in line.lower()]
+    reason = (fatal or other or ["See log for details."])[-1]
+    parts = [f"{vm}: Colima {outcome}", reason[-600:]]
+    if ROSETTA_WARNING in output:
+        parts.append("Separate Rosetta warning. " + translation_note())
+    if lima_path(vm).is_file():
+        parts.append("See Diagnostics → Lima host log for the VM error.")
+    parts.append(location)
+    return Error("\n\n".join(parts))
+
+
 def run(*args, timeout=8):
+    lifecycle = (len(args) >= 4 and args[0] == "colima"
+                 and args[1] in ("start", "restart", "stop", "delete")
+                 and args[2] == "--profile")
     try:
         result = subprocess.run(args, env=environment(), stdin=subprocess.DEVNULL,
-                                capture_output=True, text=True, errors="replace", timeout=timeout)
-    except subprocess.TimeoutExpired:
+                                stdout=subprocess.PIPE,
+                                stderr=subprocess.STDOUT if lifecycle else subprocess.PIPE,
+                                text=True, errors="replace", timeout=timeout)
+    except subprocess.TimeoutExpired as exc:
+        if lifecycle:
+            output = exc.stdout or ""
+            if isinstance(output, bytes):
+                output = output.decode(errors="replace")
+            outcome = f"timed out after {timeout}s. Check status before retrying."
+            raise startup_error(args[3], outcome, output, save_log(args[3], args, output, outcome))
         raise Error(f"{args[0]} timed out after {timeout}s. Check its status before retrying.")
     except OSError as exc:
         raise Error(f"{args[0]}: {exc}")
-    if result.returncode:
-        detail = (result.stderr or result.stdout).strip()
+    if lifecycle:
+        outcome = f"exited {result.returncode}"
+        location = save_log(args[3], args, result.stdout, outcome)
+        if result.returncode:
+            raise startup_error(args[3], outcome, result.stdout, location)
+    elif result.returncode:
+        detail = "\n".join(filter(None, [result.stdout, result.stderr])).strip()
         raise Error(f"{args[0]} exited {result.returncode}: {detail[-700:]}")
     return result.stdout.strip()
+
+
+def diagnostics(vm, action):
+    if action == "probe":
+        report(translation_note(), alert=True)
+        return
+    if action == "folder":
+        log_dir().mkdir(mode=0o700, parents=True, exist_ok=True)
+        return run("/usr/bin/open", str(log_dir()))
+    if action == "lima-log":
+        path = lima_path(vm)
+    else:
+        path = log_path(vm)
+        if action == "previous":
+            path = path.with_suffix(".previous.log")
+    if not path.is_file():
+        raise Error(f"No log yet: {path}")
+    run("/usr/bin/open", "-t", str(path))
+
+
+def diagnostic_menu(vm, stopped):
+    print("--Diagnostics")
+    button("Check Linux x86_64 translation…", 2, vm, "--diagnostic", "probe")
+    if stopped:
+        button("Start with verbose logging", 2, vm, "--vm-action", "verbose")
+        button("Enable VZ translation and start…", 2, vm, "--vm-action", "enable")
+        button("Disable VZ translation and start…", 2, vm, "--vm-action", "disable")
+    for label, action in (("Latest Colima log", "latest"), ("Previous Colima log", "previous"),
+                          ("Lima host log", "lima-log")):
+        button(label, 2, vm, "--diagnostic", action)
+
 
 
 def rows(raw):
@@ -320,6 +455,11 @@ def local_ports(raw):
 def operate(cli):
     vm = profile(cli.vm)
     action = cli.vm_action
+    if cli.diagnostic:
+        return diagnostics(vm, cli.diagnostic)
+    modes = {"verbose", "enable", "disable"}
+    if action in modes:
+        action = "start"
     if action == "create":
         vm = profile(dialog("New profile name", vm))
     # One advisory lock per user/profile, automatically released on exit.
@@ -359,6 +499,14 @@ def operate(cli):
             report(output or "Command completed", alert=True)
             return
         flags = []
+        if cli.vm_action in modes:
+            flags.append("--very-verbose")
+            if cli.vm_action != "verbose":
+                enable = cli.vm_action == "enable"
+                note = translation_note() if enable else "AMD64 workloads may use emulation."
+                dialog(f"{cli.vm_action.title()} VZ translation for {vm} and start? "
+                       f"Colima may save this setting. Requires an existing VZ VM.\n{note}")
+                flags.append("--vz-rosetta=" + str(enable).lower())
         if action in ("edit", "create"):
             flags = settings(item or {}, action == "create")
             if action == "edit" and not flags:
@@ -368,9 +516,9 @@ def operate(cli):
         elif action == "delete":
             dialog(f"Delete stopped profile {vm}? Settings and local data may be lost.")
             flags = ["--force"]  # Replace Colima's interactive prompt only after confirmation.
-        if cli.vm_action in ("create", "edit", "delete") and instances().get(vm) != item:
+        if cli.vm_action in ("create", "edit", "delete", "enable", "disable") and instances().get(vm) != item:
             raise Error(f"{vm}: profile changed during confirmation. Refresh the menu.")
-        run("colima", action, "--profile", vm, *flags, timeout=600)
+        output = run("colima", action, "--profile", vm, *flags, timeout=600)
         expected = {"delete": "absent", "stop": "stopped"}.get(action, "running")
         for attempt in range(4):
             if attempt:
@@ -378,7 +526,11 @@ def operate(cli):
             current = instances().get(vm)
             actual = "absent" if current is None else state(current)
             if actual == expected:
-                report(f"{vm}: {expected}")
+                if ROSETTA_WARNING in output:
+                    report(f"{vm}: {expected}. Colima reported a Rosetta warning. "
+                           + translation_note(), alert=True)
+                else:
+                    report(f"{vm}: {expected}")
                 return
         raise Error(f"{vm}: expected {expected}, observed {actual}. Refresh to check.")
 
@@ -503,6 +655,7 @@ def menu():
                      "delete": "Delete profile…"}.get(verb, verb.title())
             icon = style.get("run" if verb == "ssh" else verb, "")
             button(label, 1, vm, "--vm-action", verb, icon=icon)
+        diagnostic_menu(vm, status == "stopped")
         if status == "running" and docker_enabled(item) and os.getenv("COLIMA_XBAR_DOCKER") != "0":
             print("--Docker context · " + context(vm))
             for section in (containers, images):
@@ -515,6 +668,7 @@ def menu():
             button("Clean dangling images…", 1, vm, "--tool", "prune")
     print("---")
     button("Create and start profile…", 0, "default", "--vm-action", "create")
+    button("Show Colima Control logs", 0, "default", "--diagnostic", "folder")
     print("Refresh | refresh=true")
     print(f"Colima Control {VERSION} | href=https://github.com/deepjia/colima-xbar-plugin")
 
@@ -524,7 +678,8 @@ def main():
     parser.add_argument("--vm", "--virtual-machine", default="default")
     parser.add_argument("--target")
     actions = parser.add_mutually_exclusive_group()
-    actions.add_argument("--vm-action", choices=("start", "stop", "restart", "create",
+    actions.add_argument("--diagnostic", choices=("probe", "latest", "previous", "lima-log", "folder"))
+    actions.add_argument("--vm-action", choices=("verbose", "enable", "disable", "start", "stop", "restart", "create",
                                                "edit", "delete", "ssh", "lima"))
     actions.add_argument("--tool", choices=("ssh", "refresh", "disk", "prune", "logs", "shell",
                                              "browser", "inspect", "image-info", "copy"))
@@ -532,7 +687,7 @@ def main():
     actions.add_argument("--image-action", choices=("pull", "rm"))
     actions.add_argument("--pull-new-image", action="store_true")
     cli = parser.parse_args()
-    action = cli.tool or cli.vm_action or cli.container_action or cli.image_action or cli.pull_new_image
+    action = cli.diagnostic or cli.tool or cli.vm_action or cli.container_action or cli.image_action or cli.pull_new_image
     try:
         if action:
             operate(cli)
@@ -545,7 +700,9 @@ def main():
             print(exc, file=sys.stderr)
             report(str(exc), alert=True)
             return 1
-        print("Colima ! | color=orange\n---\n" + clean(exc) + "\nRefresh | refresh=true")
+        print("Colima ! | color=orange\n---\n" + clean(exc))
+        button("Show Colima Control logs", 0, "default", "--diagnostic", "folder")
+        print("Refresh | refresh=true")
     return 0
 
 
