@@ -27,7 +27,7 @@ class TestPlugin(unittest.TestCase):
         self.addCleanup(temp.cleanup)
         self.home = Path(temp.name)
         self.script = str(self.home / "Application Support/colima-plugin.30s.py")
-        self.mock(patch.dict(os.environ, HOME=temp.name, COLIMA_XBAR_DOCKER="1"))
+        self.mock(patch.dict(os.environ, HOME=temp.name, COLIMA_XBAR_DOCKER="1", COLIMA_HOME=""))
         self.run_cmd = self.mock(patch.object(plugin, "run"))
         self.report = self.mock(patch.object(plugin, "report"))
         self.ask = self.mock(patch.object(plugin, "dialog"))
@@ -164,3 +164,62 @@ class TestPlugin(unittest.TestCase):
         self.assertFalse(plugin.valid_target("--all"))
         self.invoke("--vm", "bad|value", "--vm-action", "stop", code=1)
         self.run_cmd.assert_not_called()
+
+    def test_stopped_polls_only_colima(self):
+        self.run_cmd.return_value = json.dumps(STOP)
+        menu = self.invoke()
+        self.assertIn("--Start", menu)
+        self.assertNotIn("Images", menu)
+        self.assertEqual(self.run_cmd.call_args_list, [LIST])
+
+    def test_ports(self):
+        bindings = "0.0.0.0:8080->80/tcp, [::]:8080->80/tcp, 127.0.0.1:9090->90/tcp, 53/udp"
+        self.assertEqual(plugin.local_ports(bindings), [8080, 9090])
+        self.assertEqual(plugin.local_ports("10.0.0.5:2222->22/tcp"), [])
+
+    def test_cache_and_reload(self):
+        self.run_cmd.side_effect = [json.dumps(UP), "", "[]", json.dumps(UP), ""]
+        menu = self.invoke()
+        self.invoke()
+        self.assertEqual(self.run_cmd.call_count, 5)
+        self.run_cmd.side_effect = [json.dumps(UP)]
+        self.click(next(s for s in menu.splitlines() if "Reload images" in s))
+        self.assertFalse(plugin.cache_path("work", "images").exists())
+
+    def test_swiftbar_symbol(self):
+        self.run_cmd.return_value = json.dumps(STOP)
+        with patch.object(plugin, "IN_SWIFTBAR", True):
+            self.assertIn("sfimage=", self.invoke().splitlines()[0])
+
+    def test_logs_scoped(self):
+        self.run_cmd.return_value = json.dumps(UP)
+        with patch.object(plugin, "terminal") as term:
+            self.invoke("--vm", "work", "--tool", "logs", "--target", "abcdef")
+            term.assert_called_once_with("docker", "--context", "colima-work", "logs",
+                                         "--tail", "150", "--follow", "abcdef")
+
+    def test_prune_cancelled(self):
+        socket = "unix://" + str(self.home / ".colima/work/docker.sock")
+        self.run_cmd.side_effect = [json.dumps(UP), socket, "sha256:123"]
+        self.ask.side_effect = plugin.Cancelled()
+        self.invoke("--vm", "work", "--tool", "prune")
+        self.assertEqual(self.run_cmd.call_count, 3)
+
+    def test_prune_refuses_other_endpoint(self):
+        self.run_cmd.side_effect = [json.dumps(UP), "ssh://other"]
+        self.invoke("--vm", "work", "--tool", "prune", code=1)
+        self.ask.assert_not_called()
+
+    def test_prune_drift(self):
+        socket = "unix://" + str(self.home / ".colima/work/docker.sock")
+        self.run_cmd.side_effect = [json.dumps(UP), socket, "a", socket, "a\nb"]
+        self.invoke("--vm", "work", "--tool", "prune", code=1)
+        self.assertEqual(self.run_cmd.call_count, 5)
+
+    def test_prune_is_limited_to_dangling(self):
+        socket = "unix://" + str(self.home / ".colima/work/docker.sock")
+        self.run_cmd.side_effect = [json.dumps(UP), socket, "a", socket, "a", "Reclaimed 1MB"]
+        self.invoke("--vm", "work", "--tool", "prune")
+        self.ask.assert_called_once()
+        self.run_cmd.assert_called_with("docker", "--context", "colima-work",
+                                        "image", "prune", "--force", timeout=600)

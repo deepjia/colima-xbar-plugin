@@ -6,8 +6,8 @@
 #
 # <xbar.title>Colima Control</xbar.title>
 # <xbar.version>v2.0.0</xbar.version>
-# <xbar.author>Joe Block</xbar.author>
-# <xbar.author.github>unixorn</xbar.author.github>
+# <xbar.author>deepjia, Joe Block</xbar.author>
+# <xbar.author.github>deepjia,unixorn</xbar.author.github>
 # <xbar.desc>Control Colima VM</xbar.desc>
 # <xbar.dependencies>python3,colima,docker</xbar.dependencies>
 # <xbar.abouturl>https://github.com/deepjia/colima-xbar-plugin/</xbar.abouturl>
@@ -21,6 +21,8 @@ import os
 from pathlib import Path
 import re
 import shlex
+import shutil
+import tempfile
 import subprocess
 import sys
 import time
@@ -137,8 +139,7 @@ def docker_enabled(item):
 
 
 def docker(vm, *args, timeout=4):
-    context = "colima" if vm == "default" else "colima-" + profile(vm)
-    return run("docker", "--context", context, *args, timeout=timeout)
+    return run("docker", "--context", context(vm), *args, timeout=timeout)
 
 
 # Data goes through argv, never through AppleScript source or a host shell.
@@ -192,12 +193,128 @@ def settings(item, creating):
             raise Error("A disk cannot be shrunk.")
         options.extend(["--" + flag, value])
     if creating:
-        choice = dialog("Enable Rosetta with VZ? Apple Silicon only (y/n)", "n").lower()
+        choice = dialog("Enable x86_64 Linux translation (VZ + Rosetta)? Apple Silicon only (y/n)", "n").lower()
         if choice not in ("", "y", "n"):
             raise Error("Expected y or n.")
         if choice == "y":
             options.extend(["--vm-type=vz", "--vz-rosetta"])
     return options
+
+
+def context(vm):
+    return "colima" if vm == "default" else "colima-" + profile(vm)
+
+
+def cache_path(vm, key):
+    base = Path.home() / "Library/Caches/colima-xbar"
+    return base / (profile(vm) + "." + key + ".json")
+
+
+def invalidate(vm):
+    try:
+        cache_path(vm, "images").unlink(missing_ok=True)
+    except OSError:
+        pass
+
+
+def image_inventory(vm):
+    path = cache_path(vm, "images")
+    try:
+        age = time.time() - path.stat().st_mtime
+        if 0 <= age < 120:
+            return rows(path.read_text())
+    except (OSError, Error, UnicodeError):
+        pass
+    data = rows(docker(vm, "image", "ls", "--format", "{{json .}}"))
+    try:
+        path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        with tempfile.NamedTemporaryFile(mode="w", dir=path.parent, delete=False) as f:
+            json.dump(data, f)
+        os.replace(f.name, path)
+    except OSError:
+        pass  # A read-only cache must not break the menu.
+    return data
+
+
+def terminal(*args):
+    exe = shutil.which(args[0], path=environment()["PATH"])
+    if not exe:
+        raise Error(f"Cannot find {args[0]}")
+    # Use the resolved executable even if Terminal has a different search path.
+    command = shlex.join([exe, *args[1:]])
+    script = """on run argv
+        tell application "Terminal"
+            activate
+            do script (item 1 of argv)
+        end tell
+    end run"""
+    run("/usr/bin/osascript", "-e", script, "--", command, timeout=30)
+
+
+def clean_dangling(vm):
+    ctx = context(vm)
+    # Restrict bulk cleanup to the expected local Colima socket.
+    def candidates():
+        endpoint = run("docker", "context", "inspect", ctx, "--format",
+                       "{{.Endpoints.docker.Host}}")
+        root = Path(os.getenv("COLIMA_HOME") or Path.home() / ".colima")
+        sockets = [root / vm / "docker.sock"]
+        if vm == "default":
+            sockets.append(root / "docker.sock")
+        if endpoint not in {"unix://" + str(path) for path in sockets}:
+            raise Error(f"Unexpected socket for {ctx}. Cleanup cancelled.")
+        ids = docker(vm, "image", "ls", "--filter", "dangling=true", "--no-trunc", "-q")
+        return sorted(set(ids.split()))
+
+    before = candidates()
+    if not before:
+        report(f"{ctx}: no dangling images.")
+        return
+    preview = ", ".join(i.split(":")[-1][:12] for i in before[:8])
+    if len(before) > 8:
+        preview += ", …"
+    dialog(f"Context: {ctx}\n{len(before)} dangling candidates: {preview}\n"
+           "Remove all unused dangling images at execution time?\n"
+           "Tagged images, containers and volumes are excluded.\n"
+           f"docker --context {ctx} image prune")
+    if before != candidates():
+        raise Error("Image list changed. Review the candidates again.")
+    result = docker(vm, "image", "prune", "--force", timeout=600)
+    report(f"{ctx}: " + (result.splitlines() or ["Cleanup finished"])[-1], alert=True)
+
+
+def tools_action(vm, cli):
+    task = cli.tool
+    if task == "prune":
+        return clean_dangling(vm)
+    if task == "refresh":
+        return
+    if task == "disk":
+        report(f"{context(vm)}\n" + docker(vm, "system", "df", timeout=30), alert=True)
+        return
+    if task == "ssh":
+        return terminal("colima", "ssh", "--profile", vm)
+    if task == "browser":
+        port = cli.target or ""
+        if not port.isascii() or not port.isdigit() or not 0 < int(port) <= 65535:
+            raise Error("Invalid local TCP port.")
+        return run("/usr/bin/open", f"http://127.0.0.1:{int(port)}/")
+    if not valid_target(cli.target):
+        raise Error("Invalid target.")
+    if task == "copy":
+        subprocess.run(["/usr/bin/pbcopy"], input=cli.target, text=True, check=True, timeout=5)
+        return
+    args = {"logs": ("logs", "--tail", "150", "--follow", cli.target),
+            "shell": ("exec", "-it", cli.target, "sh"),
+            "inspect": ("container", "inspect", cli.target),
+            "image-info": ("image", "inspect", cli.target)}[task]
+    terminal("docker", "--context", context(vm), *args)
+
+
+def local_ports(raw):
+    # Only HTTP shortcuts for loopback or wildcard IPv4 TCP bindings.
+    ports = re.findall(r"(?:^|,\s*)(?:127\.0\.0\.1|0\.0\.0\.0):(\d+)->\d+/tcp", raw)
+    return sorted({int(p) for p in ports if 0 < int(p) <= 65535})
 
 
 def operate(cli):
@@ -221,10 +338,19 @@ def operate(cli):
             raise Error(f"Profile {vm} no longer exists. Refresh the menu.")
         elif state(item) != ("stopped" if action in ("start", "edit", "delete") else "running"):
             raise Error(f"{vm} is {state(item)}. Refresh the menu.")
+        invalidate(vm)
+        if cli.tool and (cli.tool == "ssh" or docker_enabled(item)):
+            try:
+                return tools_action(vm, cli)
+            finally:
+                invalidate(vm)
         if not action:
             if not docker_enabled(item):
                 raise Error("This profile is not using Docker.")
-            return docker_action(vm, cli)
+            try:
+                return docker_action(vm, cli)
+            finally:
+                invalidate(vm)
         if action in ("ssh", "lima"):
             command = shlex.split(dialog(f"Command in {vm} (non-interactive)", ""))
             if not command:
@@ -301,30 +427,45 @@ def resources(item):
 
 def containers(vm):
     items = rows(docker(vm, "container", "ls", "-a", "--no-trunc", "--format", "{{json .}}"))
-    print(f"--Containers ({len(items)})")
-    choices = {"running": ("stop", "pause", "kill"), "paused": ("unpause", "stop"),
+    count = sum(str(i.get("State")).lower() == "running" for i in items)
+    print(f"--Containers ({count}/{len(items)} running)")
+    choices = {"running": ("stop", "restart", "pause", "kill"), "paused": ("unpause", "stop"),
                "created": ("start", "rm"), "exited": ("start", "rm"), "dead": ("rm",),
                "restarting": ("stop",)}
     for row in items:
         cid = row.get("ID")
         status = str(row.get("State") or "unknown").lower()
-        print(f"----{clean(row.get('Names') or cid)} · {clean(status)}")
+        ports = local_ports(str(row.get("Ports") or ""))
+        hint = " ".join(f":{port}" for port in ports[:3])
+        print(f"----{clean(row.get('Names') or cid)} · {clean(status)} {hint}")
         if valid_target(cid):
+            if row.get("Image"):
+                print("------Image · " + clean(row["Image"]))
+            if status == "running":
+                for port in ports:
+                    button(f"Open localhost:{port} (HTTP)", 3, vm, "--tool", "browser", "--target", str(port))
+                button("Shell (sh)", 3, vm, "--tool", "shell", "--target", cid)
+            button("Logs in Terminal", 3, vm, "--tool", "logs", "--target", cid)
+            button("Inspect", 3, vm, "--tool", "inspect", "--target", cid)
             for verb in choices.get(status, ()):
                 button(verb.title(), 3, vm, "--container-action", verb, "--target", cid)
 
 
 def images(vm):
-    items = rows(docker(vm, "image", "ls", "--format", "{{json .}}"))
+    items = image_inventory(vm)
     print(f"--Images ({len(items)})")
     button("Pull new image…", 2, vm, "--pull-new-image")
+    button("Reload images", 2, vm, "--tool", "refresh")
     for row in items:
         repo, tag = row.get("Repository"), row.get("Tag")
         tagged = repo and tag and "<none>" not in (repo, tag)
         ref = f"{repo}:{tag}" if tagged else row.get("ID")
         if not valid_target(ref):
             continue
-        print("----" + clean(ref))
+        size = clean(row.get("Size") or "")
+        print(f"----{clean(ref)}  {size}")
+        button("Copy reference", 3, vm, "--tool", "copy", "--target", ref)
+        button("Inspect", 3, vm, "--tool", "image-info", "--target", ref)
         if tagged:
             button("Pull", 3, vm, "--image-action", "pull", "--target", ref)
         button("Remove…", 3, vm, "--image-action", "rm", "--target", ref)
@@ -336,7 +477,7 @@ def menu():
                   if v in ("default", "sf_simple", "text")), "default")
     host = "swiftbar" if IN_SWIFTBAR else (
         "xbar-dark" if os.getenv("XBARDarkMode") == "true" else "xbar-light")
-    style = SYMBOLS[host] if theme == "sf_simple" else {}
+    style = SYMBOLS[host] if theme == "sf_simple" or (IN_SWIFTBAR and theme != "text") else {}
     running = any(state(item) == "running" for item in data.values())
     if style:
         print(" | " + style["running" if running else "stopped"])
@@ -351,6 +492,10 @@ def menu():
               {"running": RUNNING_VM_COLOR, "stopped": STOPPED_VM_COLOR}.get(status, "orange"))
         if resources(item):
             print("--" + resources(item))
+        if status != "running":
+            invalidate(vm)
+        if status == "running":
+            button("SSH in Terminal", 1, vm, "--tool", "ssh")
         actions = {"running": ("stop", "restart", "ssh"),
                    "stopped": ("start", "edit", "delete")}
         for verb in actions.get(status, ()):
@@ -359,12 +504,15 @@ def menu():
             icon = style.get("run" if verb == "ssh" else verb, "")
             button(label, 1, vm, "--vm-action", verb, icon=icon)
         if status == "running" and docker_enabled(item) and os.getenv("COLIMA_XBAR_DOCKER") != "0":
+            print("--Docker context · " + context(vm))
             for section in (containers, images):
                 try:
                     section(vm)
                 except Error as exc:
                     print(f"--{section.__name__.title()}: {clean(exc)} | color=orange")
                     break
+            button("Disk usage…", 1, vm, "--tool", "disk")
+            button("Clean dangling images…", 1, vm, "--tool", "prune")
     print("---")
     button("Create and start profile…", 0, "default", "--vm-action", "create")
     print("Refresh | refresh=true")
@@ -378,11 +526,13 @@ def main():
     actions = parser.add_mutually_exclusive_group()
     actions.add_argument("--vm-action", choices=("start", "stop", "restart", "create",
                                                "edit", "delete", "ssh", "lima"))
-    actions.add_argument("--container-action", choices=("start", "stop", "pause", "unpause", "kill", "rm"))
+    actions.add_argument("--tool", choices=("ssh", "refresh", "disk", "prune", "logs", "shell",
+                                             "browser", "inspect", "image-info", "copy"))
+    actions.add_argument("--container-action", choices=("start", "stop", "restart", "pause", "unpause", "kill", "rm"))
     actions.add_argument("--image-action", choices=("pull", "rm"))
     actions.add_argument("--pull-new-image", action="store_true")
     cli = parser.parse_args()
-    action = cli.vm_action or cli.container_action or cli.image_action or cli.pull_new_image
+    action = cli.tool or cli.vm_action or cli.container_action or cli.image_action or cli.pull_new_image
     try:
         if action:
             operate(cli)
@@ -390,7 +540,7 @@ def main():
             menu()
     except Cancelled:
         return 0
-    except (Error, OSError, ValueError) as exc:
+    except (Error, OSError, ValueError, subprocess.SubprocessError) as exc:
         if action:
             print(exc, file=sys.stderr)
             report(str(exc), alert=True)
