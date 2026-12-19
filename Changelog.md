@@ -1,3 +1,10 @@
+# Colima Control 2.0.0
+
+- Separate menu rendering and action dispatch. Verify VM state, serialize actions per profile, display command errors and allow restart.
+- Select Docker contexts explicitly, retain image tags, and handle paused containers.
+- Confirm deletion, validate resource changes and avoid implicit Rosetta changes.
+- Use the same executable menu syntax on xbar and SwiftBar. Add offline tests and correct the installer.
+
 # Lima Xbar/Swiftbar changelog
 
 ## 0.0.1 - 1.0.0

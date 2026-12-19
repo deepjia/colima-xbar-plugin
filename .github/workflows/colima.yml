@@ -1,0 +1,21 @@
+name: Colima menu tests
+on:
+  push:
+    branches: [main, feature/colima-menu]
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: make test
+      - name: Check executable install in a path with spaces
+        run: |
+          make install PLUGIN_DIR="$RUNNER_TEMP/Plugin Folder"
+          test -x "$RUNNER_TEMP/Plugin Folder/colima-plugin.30s.py"

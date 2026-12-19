@@ -1,64 +1,30 @@
-# lima-xbar-plugin
+# Colima Control for xbar and SwiftBar
 
-[![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](https://opensource.org/licenses/Apache-2.0)
-![Awesomebot](https://github.com/unixorn/lima-xbar-plugin/actions/workflows/awesomebot.yml/badge.svg)
-![Megalinter](https://github.com/unixorn/lima-xbar-plugin/actions/workflows/megalinter.yml/badge.svg)
-![codeql](https://github.com/unixorn/lima-xbar-plugin/actions/workflows/codeql-analysis.yml/badge.svg)
-[![GitHub stars](https://img.shields.io/github/stars/unixorn/lima-xbar-plugin.svg)](https://github.com/unixorn/lima-xbar-plugin/stargazers)
+A standalone macOS menu for Colima profiles and Docker resources. Adapted from [unixorn/lima-xbar-plugin](https://github.com/unixorn/lima-xbar-plugin). The original Lima script is separate. Install only `colima-plugin` to control Colima.
 
+## Install or upgrade
 
-<!-- START doctoc generated TOC please keep comment here to allow auto update -->
-<!-- DON'T EDIT THIS SECTION, INSTEAD RE-RUN doctoc TO UPDATE -->
-## Table of Contents
+Use Python 3.9+, Colima with `list --json` and `--profile`, and xbar or SwiftBar. Docker CLI is optional for VM controls. No jq, Poetry, or Python packages are needed.
 
-- [Description](#description)
-- [Installation](#installation)
-  - [Dependencies](#dependencies)
+1. Back up the old plugin outside your plugin folder. Disable duplicated copies.
+2. Run `make install` for xbar, or `make install PLUGIN_DIR="/your/SwiftBar/plugins"` for SwiftBar. The installer replaces the file with the same name.
+3. Refresh all plugins. The default file is `colima-plugin.30s.py`. To install manually, copy that executable into your plugin folder and use `chmod +x` if necessary.
 
-<!-- END doctoc generated TOC please keep comment here to allow auto update -->
+For text or symbol themes, rename the file to `colima-plugin.30s.text.py` or `colima-plugin.30s.sf_simple.py`. Legacy theme-first names are recognized by the script. Keep the interval second for hosts that read that part. Change 30s to 1m to poll less often.
 
+## Controls
 
-[Lima](https://github.com/lima-vm/lima) is an alternative to using Docker Desktop on your Mac.
+- Running profiles offer Stop, Restart and Run command. Stopped profiles offer Start, Edit and start, and Delete. Transitional states are read-only. Start and stop use `colima start --profile NAME` and `colima stop --profile NAME`. Restart uses Colima's restart subcommand. Normal stops are graceful. Colima may activate a context on startup according to its configuration.
+- Editing a stopped VM applies only nonempty changes, then starts it. Choose Rosetta only during creation. Delete asks for confirmation before `colima delete --profile NAME --force`. It does not request `--data`. Back up important data first.
+- Run command uses `colima ssh --profile NAME -- PROGRAM ARG...`. Use quotes around arguments with spaces. No interactive terminal. Output is limited to 1800 characters.
+- Docker operations explicitly select the standard context `colima` for default and `colima-NAME` for others. Check `docker context ls` if a profile is missing its expected context. Custom contexts are not inferred. A Docker failure leaves VM controls available. Set `COLIMA_XBAR_DOCKER=0` in the plugin environment to skip all Docker polling.
+- Actions recheck profile state and use per-profile locks under `~/Library/Caches/colima-xbar/`. A second click cannot run concurrently in this plugin. External CLI actions do not use these locks. If an operation times out, verify `colima list --json` before retrying.
+- GUI apps may have a shorter PATH. The plugin appends common Homebrew paths. If Python is missing in the menu host, use your absolute Python 3 path in the first line. Check notification permissions if success notices are missing.
 
-## Description
+## Verification
 
-This plugin is compatible with [xbar](https://xbarapp.com/) and [SwiftBar](https://github.com/swiftbar/SwiftBar), and provides a menubar app that creates a Lima menubar option with submenus for each Lima VM on your machine. For each VM, you can:
+Run `make test` for offline tests. Run `./colima-plugin` to inspect the actual menu without starting anything. On a work Mac, use a disposable profile for the first Start → Stop → Start → Restart check. Verify its state in `colima list` and compare containers with `docker --context colima-NAME ps -a`. Cancel Delete and confirm the profile remains. Do not interrupt active workloads for testing.
 
-- start/stop the VM
-- stop, start or remove stopped containers
-- pull or remove images from the VM
-- Run an arbitrary command inside the VM with `lima`
+## Upstream
 
-### Screen shots
-
-![Screen shot of xbar menu with container submenu for a running vm](https://raw.githubusercontent.com/unixorn/unixorn.github.io/master/images/lima-xbar/containers-submenu.png)
-
-![Screen shot of xbar menu with image submenu for a running vm](https://raw.githubusercontent.com/unixorn/unixorn.github.io/master/images/lima-xbar/images-submenu.png)
-
-### Theme
-
-Rename the plugin file to lima-plugin.[theme].[time_ext] to switch to the specified theme
-
-e.g.
- - lima-plugin.10s                 -> default
- - lima-plugin.default.10s         -> default
- - lima-plugin.text.10s            -> text
- - lima-plugin.sf_simple.10s       -> sf_simple
- - lima-plugin.sf_simple.10s.py    -> sf_simple
-
-Theme default:
-![Theme default](https://raw.githubusercontent.com/exculibar/lima-xbar-plugin/custom_icons/screenshots/91713774470_.pic.jpg)
-
-Theme text:
-![Theme text](https://raw.githubusercontent.com/exculibar/lima-xbar-plugin/custom_icons/screenshots/101713774523_.pic.jpg)
-
-Theme sf_simple:
-![Theme sf_simple 1](https://raw.githubusercontent.com/exculibar/lima-xbar-plugin/custom_icons/screenshots/111713774589_.pic.jpg)
-![Theme sf_simple 2](https://raw.githubusercontent.com/exculibar/lima-xbar-plugin/custom_icons/screenshots/121713774642_.pic.jpg)
-
-## Installation
-
-Copy `lima-plugin` to `~/Library/Application\ Support/xbar/plugins/lima-plugin.30s`, or run `make install`
-### Dependencies
-
-- [xbar](https://xbarapp.com/) or [SwiftBar](https://github.com/swiftbar/SwiftBar) - Both allow you to make custom menubar apps with simple scripts.
+Based on deepjia's `master` (e8f0d80). Compared unixorn's upstream plugin at 741d053 and a5420e6. Changes since the VM settings work are formatting and equivalent Python simplifications. Colima operations remain separate from Lima. Apache-2.0, see LICENSE.
