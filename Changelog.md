@@ -1,3 +1,10 @@
+# Colima Control 2.0.0
+
+- Separate menu rendering and action dispatch. Verify VM state, serialize actions per profile, display command errors and allow restart.
+- Select Docker contexts explicitly, retain image tags, and handle paused containers.
+- Confirm deletion, validate resource changes and avoid implicit Rosetta changes.
+- Use the same executable menu syntax on xbar and SwiftBar. Add offline tests and correct the installer.
+
 # Lima Xbar/Swiftbar changelog
 
 ## 0.0.1 - 1.0.0
@@ -31,7 +38,7 @@
 dd more candidate directories to be added to $PATH
 
 - Check for `~/homebrew/bin` and `~/homebrew/sbin` to cope when homebrew
-  is installed in a user's home directory. Closes https://github.com/unixorn/lima-xbar-plugin/issues/28
+  is installed in a user's home directory. Closes <https://github.com/unixorn/lima-xbar-plugin/issues/28>
 - While we're in there, check for `/usr/local/sbin`,
   `/opt/homebrew/sbin`, `/opt/local/sbin`, `~/bin` and `~/sbin`
   directories too.
