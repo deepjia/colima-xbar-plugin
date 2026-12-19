@@ -1,3 +1,9 @@
+# Colima Control 2.1.0
+
+- Separate Linux translation warnings from VM failures using a read-only Apple framework probe.
+- Add verbose startup, confirmed VZ translation changes and quick access to Lima host logs.
+- Capture both output streams and rotate two private lifecycle logs per profile.
+
 # Colima Control 2.0.0
 
 - Separate menu rendering and action dispatch. Verify VM state, serialize actions per profile, display command errors and allow restart.
