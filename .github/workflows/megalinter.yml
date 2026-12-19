@@ -1,67 +1,31 @@
 ---
-###########################
-###########################
-## Linter GitHub Actions ##
-###########################
-###########################
 name: Lint Code Base
-
-#
-# Documentation:
-# https://help.github.com/en/articles/workflow-syntax-for-github-actions
-#
-
-#############################
-# Start the job on all push #
-#############################
-on:
+"on":
   push:
     branches-ignore: [main]
-    # Remove the line above to run when pushing to main
   pull_request:
     branches: [main]
-
-###############
-# Set the Job #
-###############
+permissions:
+  contents: read
 jobs:
   build:
-    # Name the Job
     name: Megalint Code Base
-    # Set the agent to run on
     runs-on: ubuntu-latest
-
-    ##################
-    # Load all steps #
-    ##################
     steps:
-      ##########################
-      # Checkout the code base #
-      ##########################
-      - name: Checkout Code
-        uses: actions/checkout@v7
+      - uses: actions/checkout@v7
         with:
-          # Full git history is needed to get a proper list of changed files within `super-linter`
           fetch-depth: 0
-
-      ################################
-      # Run Linter against code base #
-      ################################
-      - name: Lint Code Base
-        uses: nvuillam/mega-linter@v10
+          persist-credentials: false
+      - uses: nvuillam/mega-linter@v10
         env:
           VALIDATE_ALL_CODEBASE: false
           DEFAULT_BRANCH: main
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           DISABLE_LINTERS: SPELL_CSPELL
-          # SPELL_MISSPELL_FILTER_REGEX_EXCLUDE: '(\.yml)'
-
-      # Upload Mega-Linter artifacts. They will be available on Github action page "Artifacts" section
-      - name: Archive production artifacts
-        if: ${{ success() }} || ${{ failure() }}
-        uses: actions/upload-artifact@v7
+          # The upstream Lima script is archived unchanged on this branch.
+          COPYPASTE_JSCPD_ARGUMENTS: --ignore lima-plugin
+          ZIZMOR_OFFLINE: "1"
+      - uses: actions/upload-artifact@v7
+        if: always()
         with:
           name: Mega-Linter reports
-          path: |
-            megalinter-reports
-            mega-linter.log
+          path: megalinter-reports

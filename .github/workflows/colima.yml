@@ -1,5 +1,6 @@
+---
 name: Colima menu tests
-on:
+"on":
   push:
     branches: [main, feature/colima-menu]
   pull_request:
