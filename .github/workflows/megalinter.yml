@@ -12,19 +12,19 @@ jobs:
     name: Megalint Code Base
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: nvuillam/mega-linter@v10
+      - uses: oxsecurity/megalinter@f2fe8c1cba37091848df3e524066c8c23ef353ed  # v10.2.0
         env:
           VALIDATE_ALL_CODEBASE: false
           DEFAULT_BRANCH: main
           DISABLE_LINTERS: SPELL_CSPELL
           # The upstream Lima script is archived unchanged on this branch.
           COPYPASTE_JSCPD_ARGUMENTS: --ignore lima-plugin
-          ZIZMOR_OFFLINE: "1"
-      - uses: actions/upload-artifact@v7
+          ZIZMOR_OFFLINE: "true"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7
         if: always()
         with:
           name: Mega-Linter reports
