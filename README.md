@@ -10,7 +10,7 @@ Use Python 3.9+, Colima with `list --json` and `--profile`, and xbar or SwiftBar
 2. Run `make install` for xbar, or `make install PLUGIN_DIR="/your/SwiftBar/plugins"` for SwiftBar. The installer replaces the file with the same name.
 3. Refresh all plugins. The default file is `colima-plugin.30s.py`. To install manually, copy that executable into your plugin folder and use `chmod +x` if necessary.
 
-SwiftBar defaults to system symbols. For text or symbol themes, rename the file to `colima-plugin.30s.text.py` or `colima-plugin.30s.sf_simple.py`. Legacy theme-first names are recognized by the script. Keep the interval second for hosts that read that part. Change 30s to 1m to poll less often.
+SwiftBar uses a monochrome cube and xbar uses a hexagon. An outline means no profile is running. A filled icon means at least one profile is running. The text theme uses Colima ○ and Colima ●. For text or symbol themes, rename the file to `colima-plugin.30s.text.py` or `colima-plugin.30s.sf_simple.py`. Legacy theme-first names are recognized by the script. Keep the interval second for hosts that read that part. Change 30s to 1m to poll less often.
 
 ## Everyday use
 

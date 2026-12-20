@@ -181,13 +181,11 @@ class TestPlugin(unittest.TestCase):
 
     def test_themes(self):
         self.run_cmd.return_value = json.dumps([dict(UP, runtime="containerd")])
-        for theme, prefix in [
-            ("text", "Colima"),
-            ("sf_simple", " | "),
-            ("default", "🐳"),
-        ]:
-            self.script = f"colima-plugin.{theme}.30s.py"
-            self.assertTrue(self.invoke().startswith(prefix))
+        with patch.object(plugin, "IN_SWIFTBAR", False):
+            for theme in ("default", "sf_simple", "text"):
+                self.script = f"colima-plugin.{theme}.30s.py"
+                expected = "Colima ●" if theme == "text" else "⬢"
+                self.assertEqual(self.invoke().splitlines()[0], expected)
         self.assertEqual(self.run_cmd.call_args_list, [LIST] * 3)
 
     def test_invalid_json(self):
@@ -246,9 +244,23 @@ class TestPlugin(unittest.TestCase):
         self.assertFalse(plugin.cache_path("work", "images").exists())
 
     def test_swiftbar_symbol(self):
-        self.run_cmd.return_value = json.dumps(STOP)
         with patch.object(plugin, "IN_SWIFTBAR", True):
-            self.assertIn("sfimage=", self.invoke().splitlines()[0])
+            self.run_cmd.return_value = json.dumps(STOP)
+            menu = self.invoke()
+            self.assertEqual(menu.splitlines()[0], " | sfimage=cube")
+            self.assertNotIn("color=", menu)
+            self.assertNotIn("sfconfig=", menu)
+            self.run_cmd.return_value = json.dumps([STOP, dict(OTHER, runtime="none")])
+            menu = self.invoke()
+            self.assertEqual(menu.splitlines()[0], " | sfimage=cube.fill")
+            self.assertNotIn("color=", menu)
+
+    def test_empty_menu_is_neutral(self):
+        self.run_cmd.return_value = ""
+        with patch.object(plugin, "IN_SWIFTBAR", False):
+            self.assertEqual(self.invoke().splitlines()[0], "⬡")
+            self.script = "colima-plugin.30s.text.py"
+            self.assertEqual(self.invoke().splitlines()[0], "Colima ○")
 
     def test_logs_scoped(self):
         self.run_cmd.return_value = json.dumps(UP)
