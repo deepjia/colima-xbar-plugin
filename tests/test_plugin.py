@@ -372,6 +372,54 @@ class TestPlugin(unittest.TestCase):
         self.click(next(s for s in menu.splitlines() if "Reload images" in s))
         self.assertFalse(plugin.cache_path("work", "images").exists())
 
+    def test_swiftbar_refresh_with_changing_profile_and_docker_children(self):
+        def indent(line):
+            return len(line) - len(line.lstrip("-"))
+
+        web = json.dumps(dict(Names="web", State="running", ID="ab12"))
+        image = json.dumps(dict(Repository="demo", Tag="latest"))
+        for version in ("2.1.0", "2.1.1"):
+            with (
+                self.subTest(version=version),
+                patch.object(plugin, "IN_SWIFTBAR", True),
+                patch.dict(os.environ, SWIFTBAR_VERSION=version),
+            ):
+                self.invoke("--language", "zh-Hans")
+                self.run_cmd.side_effect = [
+                    json.dumps(STOP),
+                    json.dumps(UP),
+                    web,
+                    image,
+                    json.dumps(UP),
+                    "",
+                    json.dumps(STOP),
+                ]
+                stopped, running, empty, again = [self.invoke() for _ in range(4)]
+                self.assertEqual(stopped, again)
+                self.assertIn("work · 设置与诊断 | fold=true", stopped)
+                self.assertIn("work · 运行中 docker+k3s | fold=true", running)
+                self.assertIn("--停止 |", running)
+                self.assertIn("--容器（0/0 运行中）\n", empty)
+                for menu in (stopped, running, empty):
+                    lines = menu.splitlines()
+                    for parent, child in zip(lines, lines[1:]):
+                        if "---" in (parent, child):
+                            continue
+                        if indent(child) > indent(parent):
+                            self.assertTrue(parent.endswith(" | fold=true"), parent)
+
+    def test_native_submenus_and_manual_fold(self):
+        self.run_cmd.return_value = json.dumps(STOP)
+        with patch.dict(os.environ, SWIFTBAR_VERSION="2.1.2"):
+            with patch.object(plugin, "IN_SWIFTBAR", True):
+                self.assertNotIn("fold=true", self.invoke())
+                self.script = self.script.replace(".30s.", ".30s.fold.")
+                self.assertIn(
+                    "work · Settings and diagnostics | fold=true", self.invoke()
+                )
+            with patch.object(plugin, "IN_SWIFTBAR", False):
+                self.assertNotIn("fold=true", self.invoke())
+
     def test_swiftbar_symbol(self):
         with patch.object(plugin, "IN_SWIFTBAR", True):
             self.run_cmd.return_value = json.dumps(STOP)

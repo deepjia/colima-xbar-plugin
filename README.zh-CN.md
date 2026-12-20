@@ -37,15 +37,14 @@
 
 | 文件名 | 效果 |
 | --- | --- |
-| `colima-plugin.30s.py` | 每 30 秒刷新。空心表示全部停止，实心表示有实例运行。 |
+| `colima-plugin.30s.py` | 每 30 秒刷新。空心立方体表示全部停止，实心立方体表示有实例运行。 |
 | `colima-plugin.10s.py` | 每 10 秒刷新。 |
 | `colima-plugin.30s.text.py` | 用 Colima ○ 或 Colima ● 代替图标。 |
 | `colima-plugin.py` | SwiftBar 加载时运行，之后不会自动轮询。菜单操作仍可触发刷新。 |
 
-SwiftBar 默认显示单色立方体，旧文件名里的 `sf_simple` 可以省略。插件目录里只保留一份脚本即可。
-
 ## 常见问题
 
+- **刷新后菜单变灰**，请完全退出再打开 SwiftBar。为避开 [SwiftBar #515](https://github.com/swiftbar/SwiftBar/issues/515)，在 2.1.0 和 2.1.1 上点击分组会原地展开。其他 SwiftBar 版本可将文件改名为 `colima-plugin.30s.fold.py` 强制使用此模式。
 - **启动失败**，在「设置与诊断 → 诊断」中选「启动并记录详细日志」，再看最近一次 Colima 日志和 Lima 宿主机日志。插件日志保存在 `~/Library/Logs/ColimaControl/`，分享前请隐去敏感信息。
 - **出现 Rosetta 警告**，搭载 Apple 芯片且运行 macOS 27 及以上版本的 Mac 新建实例时默认开启 VZ 的 Linux x86_64 转译。已有实例沿用原配置。宿主机支持转译不能保证虚拟机内已启用。
 - **看不到容器**，运行 `docker context ls` 检查连接。默认实例使用 `colima`，其他实例使用 `colima-实例名`。设置 `COLIMA_XBAR_DOCKER=0` 可关闭 Docker 轮询。

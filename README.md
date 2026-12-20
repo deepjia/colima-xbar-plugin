@@ -13,7 +13,7 @@ Open [colima-plugin.30s.py](colima-plugin.30s.py), click **Download raw file**, 
 | SwiftBar | Choose **SwiftBar → Open Plugin Folder…**. This opens the folder you picked on first launch, for example `~/SwiftBar/`. |
 | xbar | `~/Library/Application Support/xbar/plugins/` or run `make install` from the repository root. |
 
-Replace the old script if upgrading. If the icon is missing, run `chmod +x colima-plugin.30s.py` in the plugin folder and refresh all plugins.
+Keep only one copy when upgrading. If the icon is missing, run `chmod +x colima-plugin.30s.py` in the plugin folder and refresh all plugins.
 
 ### Dependencies
 
@@ -37,15 +37,14 @@ Create a profile from the main menu. Leave resource fields blank for Colima defa
 
 | Filename | Effect |
 | --- | --- |
-| `colima-plugin.30s.py` | Refresh every 30 seconds. An outline means stopped, a filled icon means running. |
+| `colima-plugin.30s.py` | Refresh every 30 seconds. In SwiftBar, an outlined cube means stopped and a filled cube means running. |
 | `colima-plugin.10s.py` | Refresh every 10 seconds. |
 | `colima-plugin.30s.text.py` | Show Colima ○ or Colima ● instead of the icon. |
 | `colima-plugin.py` | SwiftBar loads once with no periodic refresh. Menu actions can still refresh it. |
 
-SwiftBar uses a monochrome cube by default. Older `sf_simple` filenames still work. Keep only one copy in your plugin folder.
-
 ## Troubleshooting
 
+- **Grey submenu after a refresh** — Quit and reopen SwiftBar once. For [SwiftBar #515](https://github.com/swiftbar/SwiftBar/issues/515), versions 2.1.0 and 2.1.1 use inline groups. Click to expand them. To force this mode on other SwiftBar versions, rename the file to `colima-plugin.30s.fold.py`.
 - **Startup failed** — Open **Settings and diagnostics → Diagnostics → Start with verbose logging**. Check the latest Colima log and Lima host log. Logs are in `~/Library/Logs/ColimaControl/`. Redact sensitive details before sharing.
 - **Rosetta warning** — New Apple silicon profiles on macOS 27+ default to VZ with Linux x86_64 translation. Existing profiles retain their settings. A host capability check cannot confirm guest activation.
 - **Docker missing** — Check `docker context ls`. The plugin uses `colima` for default and `colima-NAME` for other profiles. Set `COLIMA_XBAR_DOCKER=0` to skip Docker polling.

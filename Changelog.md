@@ -1,3 +1,7 @@
+# Colima Control 2.4.1
+
+- Use inline groups on SwiftBar 2.1.0 and 2.1.1 to keep menu actions accessible after refresh. Add an optional `.fold.` filename override.
+
 # Colima Control 2.4.0
 
 - Choose Simplified Chinese, English or the system language from the menu.
