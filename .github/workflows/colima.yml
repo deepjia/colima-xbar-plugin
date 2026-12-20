@@ -51,6 +51,7 @@ jobs:
                             translation=option, check=edits)
               for chinese in (True, False):
                   form.__globals__["CHINESE"] = chinese
+                  print(option, chinese, flush=True)
                   result = form(values)
                   assert result == {**values, **edits}, (result, values)
           PY

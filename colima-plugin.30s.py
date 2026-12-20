@@ -607,7 +607,7 @@ function run(argv) {
     const t = (en, zh) => config.chinese ? zh : en
     const app = $.NSApplication.sharedApplication
     // osascript may start as a background process under a menu bar host.
-    app.setActivationPolicy(1)
+    app.setActivationPolicy(0)
     app.finishLaunching
     const alert = $.NSAlert.alloc.init
     alert.messageText = config.create
@@ -630,19 +630,17 @@ function run(argv) {
     const editable = []
     function row(key, title, y, hint, unit) {
         label(title, 0, y + 1, 105)
+        if (key === 'name' && !config.create) {
+            label(config.name, 108, y + 1, 245)
+            return
+        }
         const field = $.NSTextField.alloc.initWithFrame($.NSMakeRect(108, y, 245, 24))
         field.stringValue = config[key]
         field.placeholderString = hint
-        if (key === 'name' && !config.create) {
-            field.editable = false
-            field.bezeled = false
-            field.drawsBackground = false
-        } else {
-            field.enabled = true
-            field.selectable = true
-            field.editable = true
-            editable.push(field)
-        }
+        field.enabled = true
+        field.selectable = true
+        field.editable = true
+        editable.push(field)
         if (unit) {
             field.frame = $.NSMakeRect(108, y, 162, 24)
             label(unit, 280, y + 1, 76)
@@ -679,6 +677,7 @@ function run(argv) {
     alert.addButtonWithTitle(t('Cancel', '取消'))
     alert.addButtonWithTitle(t('Step by step…', '分步输入…'))
     const win = alert.window
+    win.becomesKeyOnlyIfNeeded = false
     win.initialFirstResponder = editable[0]
     win.makeKeyAndOrderFront(null)
     app.activateIgnoringOtherApps(true)
@@ -691,6 +690,7 @@ function run(argv) {
         $.NSRunLoop.currentRunLoop.runUntilDate(
             $.NSDate.dateWithTimeIntervalSinceNow(0.05))
     }
+    if (!win.isKeyWindow) win.makeKeyWindow
     win.makeFirstResponder(editable[0])
     editable[0].selectText(null)
     if (config.check) {
