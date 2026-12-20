@@ -4,9 +4,17 @@
 
 Start Colima when you need Docker, inspect containers and images, then stop the VM from the macOS menu bar. Refreshing the menu never starts a VM.
 
-## Installation
+## Dependencies
 
-We recommend [SwiftBar 2.1.2 beta 1](https://github.com/swiftbar/SwiftBar/releases/tag/v2.1.2-beta-1) or later to prevent submenus from turning grey after a refresh.
+- We recommend **SwiftBar** because it receives more frequent updates than [xbar](https://github.com/matryer/xbar/releases). Use SwiftBar 2.1.2 beta 1 or [later](https://github.com/swiftbar/SwiftBar/releases) to keep submenus accessible after a refresh.
+- Python 3.9 or later.
+- Install [Colima](https://github.com/abiosoft/colima) and the Docker CLI together with Homebrew.
+
+```sh
+brew install colima docker
+```
+
+## Installation
 
 Open [colima-plugin.30s.py](colima-plugin.30s.py), click **Download raw file**, and copy it to your plugin folder.
 
@@ -16,10 +24,6 @@ Open [colima-plugin.30s.py](colima-plugin.30s.py), click **Download raw file**, 
 | xbar | `~/Library/Application Support/xbar/plugins/` or run `make install` from the repository root. |
 
 Keep only one copy when upgrading. If the icon is missing, run `chmod +x colima-plugin.30s.py` in the plugin folder and refresh all plugins.
-
-### Dependencies
-
-[SwiftBar](https://github.com/swiftbar/SwiftBar) or [xbar](https://github.com/matryer/xbar), [Colima](https://github.com/abiosoft/colima) and Python 3.9+. Add the Docker CLI for container and image controls.
 
 ## Menu
 
