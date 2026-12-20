@@ -607,7 +607,7 @@ function run(argv) {
     const t = (en, zh) => config.chinese ? zh : en
     const app = $.NSApplication.sharedApplication
     // osascript may start as a background process under a menu bar host.
-    app.setActivationPolicy(0)
+    app.setActivationPolicy(1)
     app.finishLaunching
     const alert = $.NSAlert.alloc.init
     alert.messageText = config.create
@@ -676,6 +676,8 @@ function run(argv) {
         : t('Apply & Start', '应用并启动'))
     alert.addButtonWithTitle(t('Cancel', '取消'))
     alert.addButtonWithTitle(t('Step by step…', '分步输入…'))
+    // NSAlert attaches its accessory controls when it lays out the panel.
+    alert.layout
     const win = alert.window
     win.becomesKeyOnlyIfNeeded = false
     win.initialFirstResponder = editable[0]
@@ -701,7 +703,10 @@ function run(argv) {
             field.selectText(null)
             const editor = field.currentEditor
             if (!editor || editor.isNil()) {
-                throw Error('No field editor for ' + key + ', key window: ' + win.isKeyWindow)
+                throw Error('Missing editor: ' + key + ', key=' + win.isKeyWindow
+                    + ', active=' + app.isActive + ', visible=' + win.isVisible
+                    + ', attached=' + !field.window.isNil() + ', first='
+                    + ObjC.unwrap(win.firstResponder.className))
             }
             editor.insertTextReplacementRange($(config.check[key]), editor.selectedRange)
         }
