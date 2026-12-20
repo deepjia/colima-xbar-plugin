@@ -695,7 +695,9 @@ function run(argv) {
     if (!win.isKeyWindow) win.makeKeyWindow
     win.makeFirstResponder(editable[0])
     editable[0].selectText(null)
+    const ready = win.isKeyWindow && !editable[0].currentEditor.isNil()
     if (config.check) {
+        if (!ready) throw Error('Panel did not acquire initial keyboard focus')
         // CI edits the actual AppKit field editor, not the model values.
         for (const key of Object.keys(config.check)) {
             const field = controls[key]
@@ -710,7 +712,7 @@ function run(argv) {
             }
             editor.insertTextReplacementRange($(config.check[key]), editor.selectedRange)
         }
-    } else if (!win.isKeyWindow || editable[0].currentEditor.isNil()) {
+    } else if (!ready) {
         // Never leave the user at a visible but unresponsive form.
         config.stepwise = true
     } else {
@@ -718,7 +720,7 @@ function run(argv) {
         if (result === 1002) config.stepwise = true
         else if (result !== 1000) return 'cancel'
     }
-    win.makeFirstResponder(null)
+    win.makeFirstResponder(win)
     win.orderOut(null)
     for (const key of Object.keys(controls)) {
         config[key] = ObjC.unwrap(controls[key].stringValue).trim()
