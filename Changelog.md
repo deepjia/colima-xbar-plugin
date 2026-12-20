@@ -1,3 +1,7 @@
+# Container Control 3.0.3
+
+- Add a SwiftBar plus icon for creating profiles. Group disk actions under Storage and move Colima details, commands and diagnostics into Profile tools.
+
 # Container Control 3.0.2
 
 - Name Colima in the main menu’s create action so it is visible before the first profile exists.

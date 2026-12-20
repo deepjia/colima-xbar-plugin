@@ -5,7 +5,7 @@
 # Copyright 2021-2024, Joe Block <jpb@unixorn.net>
 #
 # <xbar.title>Container Control</xbar.title>
-# <xbar.version>v3.0.2</xbar.version>
+# <xbar.version>v3.0.3</xbar.version>
 # <xbar.author>deepjia, Joe Block</xbar.author>
 # <xbar.author.github>deepjia,unixorn</xbar.author.github>
 # <xbar.desc>Manage Apple Container and Colima</xbar.desc>
@@ -33,17 +33,22 @@ import subprocess  # nosec B404
 import sys
 import time
 
-VERSION = "3.0.2"
+VERSION = "3.0.3"
 IN_SWIFTBAR = "SWIFTBAR" in os.environ
 
 # Let the host choose the foreground in both light and dark mode.
 SYMBOLS = {
+    "create": "sfimage=plus.circle",
+    "containers": "sfimage=cube",
+    "images": "sfimage=square.stack",
+    "storage": "sfimage=internaldrive",
+    "tools": "sfimage=wrench.and.screwdriver",
+    "diagnostics": "sfimage=stethoscope",
     "start": "sfimage=play",
     "stop": "sfimage=stop",
     "restart": "sfimage=arrow.clockwise",
     "edit": "sfimage=gear",
     "delete": "sfimage=trash",
-    "ssh": "sfimage=terminal",
 }
 
 
@@ -175,15 +180,16 @@ def localized(text):
     return LABELS.get(text, text) if CHINESE else text
 
 
-def group(label, has_children=True):
+def group(label, has_children=True, icon=""):
     # SwiftBar #515 clears the action of reused native submenu parents.
     # Inline folds use a separate click handler, including after a refresh.
     version = os.getenv("SWIFTBAR_VERSION", "").strip()
     affected = re.match(r"^v?2\.1\.[01](?!\d)", version)
     force_fold = "fold" in Path(sys.argv[0]).name.split(".")[1:]
+    params = [icon] if icon else []
     if IN_SWIFTBAR and has_children and (affected or force_fold):
-        label += " | fold=true"
-    print(label)
+        params.append("fold=true")
+    print(label + (" | " + " ".join(params) if params else ""))
 
 
 def language_menu():
@@ -482,8 +488,24 @@ def diagnostics(vm, action):
     run("/usr/bin/open", "-t", str(path))
 
 
-def diagnostic_menu(vm, stopped):
-    group(choose("--Diagnostics", "--诊断"))
+def profile_tools(vm, item, docker_menu, style):
+    stopped = state(item) == "stopped"
+    running = state(item) == "running"
+    if running:
+        group(choose("--Profile tools", "--实例工具"), icon=style.get("tools", ""))
+    else:
+        group(choose("--Diagnostics", "--诊断"), icon=style.get("diagnostics", ""))
+    details = " · ".join(
+        filter(None, [clean(item.get("runtime") or ""), resources(item)])
+    )
+    if details:
+        print("----" + details)
+    if docker_menu:
+        print("----" + choose("Docker context · ", "Docker 上下文 · ") + context(vm))
+    if running:
+        button("SSH in Terminal", 2, vm, "--tool", "ssh")
+        button("Run command…", 2, vm, "--vm-action", "ssh")
+        print("-------")
     button("Check Linux x86_64 translation…", 2, vm, "--diagnostic", "probe")
     if stopped:
         sizes = recent_shrink(vm)
@@ -501,6 +523,7 @@ def diagnostic_menu(vm, stopped):
         button("Start with verbose logging", 2, vm, "--vm-action", "verbose")
         button("Enable VZ translation and start…", 2, vm, "--vm-action", "enable")
         button("Disable VZ translation and start…", 2, vm, "--vm-action", "disable")
+        print("-------")
     for label, action in (
         ("Latest Colima log", "latest"),
         ("Previous Colima log", "previous"),
@@ -1185,26 +1208,30 @@ def resources(item):
     return " · ".join(parts)
 
 
-def container_heading(count, total):
+def container_heading(count, total, style):
     group(
         choose(
             f"--Containers ({count}/{total} running)",
             f"--容器（{count}/{total} 运行中）",
         ),
         has_children=bool(total),
+        icon=style.get("containers", ""),
     )
 
 
-def image_heading(total):
-    group(choose(f"--Images ({total})", f"--镜像（{total}）"))
+def image_heading(total, style):
+    group(
+        choose(f"--Images ({total})", f"--镜像（{total}）"),
+        icon=style.get("images", ""),
+    )
 
 
-def containers(vm):
+def containers(vm, style):
     items = rows(
         docker(vm, "container", "ls", "-a", "--no-trunc", "--format", "{{json .}}")
     )
     count = sum(str(i.get("State")).lower() == "running" for i in items)
-    container_heading(count, len(items))
+    container_heading(count, len(items), style)
     choices = {
         "running": ("stop", "restart", "pause", "kill"),
         "paused": ("unpause", "stop"),
@@ -1255,9 +1282,9 @@ def containers(vm):
                 )
 
 
-def images(vm):
+def images(vm, style):
     items = image_inventory(vm)
-    image_heading(len(items))
+    image_heading(len(items), style)
     button("Pull new image…", 2, vm, "--pull-new-image")
     button("Reload images", 2, vm, "--tool", "refresh")
     for row in items:
@@ -1327,9 +1354,11 @@ def apple_state(item):
     return clean(status or "unknown").lower()
 
 
-def apple_containers():
+def apple_containers(style):
     items = rows(run("container", "list", "--all", "--format", "json"))
-    container_heading(sum(apple_state(item) == "running" for item in items), len(items))
+    container_heading(
+        sum(apple_state(item) == "running" for item in items), len(items), style
+    )
     for item in items:
         config = item.get("configuration") or {}
         if not isinstance(config, dict):
@@ -1355,10 +1384,10 @@ def apple_containers():
             apple_button("Remove…", "delete", name, 3)
 
 
-def apple_images():
+def apple_images(style):
     # Quiet mode reads references without resolving every manifest.
     refs = run("container", "image", "list", "--quiet").splitlines()
-    image_heading(len(refs))
+    image_heading(len(refs), style)
     apple_button("Pull new image…", "pull", depth=2)
     for ref in refs:
         if not valid_target(ref):
@@ -1370,8 +1399,7 @@ def apple_images():
         apple_button("Remove…", "image-delete", ref, 3)
 
 
-def inventory_menu(vm=None):
-    # Keep the same four primary entries regardless of backend.
+def inventory_menu(style, vm=None):
     sections = (
         (apple_containers, apple_images)
         if vm is None
@@ -1379,14 +1407,15 @@ def inventory_menu(vm=None):
     )
     for label, section in zip(("Containers", "Images"), sections):
         try:
-            section()
+            section(style)
         except Error as exc:
             print(f"--{localized(label)} · {clean(exc)} | color=orange")
+    group(choose("--Storage", "--存储"), icon=style.get("storage", ""))
     for label, action in (("Disk usage…", "disk"), ("Clean dangling images…", "prune")):
         if vm is None:
-            apple_button(label, "usage" if action == "disk" else action)
+            apple_button(label, "usage" if action == "disk" else action, depth=2)
         else:
-            button(label, 1, vm, "--tool", action)
+            button(label, 2, vm, "--tool", action)
 
 
 def apple_menu(running, style):
@@ -1401,7 +1430,8 @@ def apple_menu(running, style):
         )
         return
     group("Apple Container · " + localized("Running"))
-    inventory_menu()
+    inventory_menu(style)
+    print("-----")
     button(
         choose("Stop Apple Container…", "停止 Apple Container…"),
         1,
@@ -1668,17 +1698,7 @@ def menu():
             and os.getenv("COLIMA_XBAR_DOCKER") != "0"
         )
         if docker_menu:
-            inventory_menu(vm)
-        details = " · ".join(
-            filter(None, [clean(item.get("runtime") or ""), resources(item)])
-        )
-        if details:
-            print("--" + details)
-        if docker_menu:
-            print("--" + choose("Docker context · ", "Docker 上下文 · ") + context(vm))
-        if status == "running":
-            button("SSH in Terminal", 1, vm, "--tool", "ssh", icon=style.get("ssh", ""))
-            button("Run command…", 1, vm, "--vm-action", "ssh")
+            inventory_menu(style, vm)
         if status == "stopped":
             button(
                 "Edit and start…",
@@ -1688,7 +1708,9 @@ def menu():
                 "edit",
                 icon=style.get("edit", ""),
             )
-        diagnostic_menu(vm, status == "stopped")
+        profile_tools(vm, item, docker_menu, style)
+        if status in ("running", "stopped"):
+            print("-----")
         if status == "running":
             button(
                 "Restart",
@@ -1710,7 +1732,12 @@ def menu():
             )
     if colima:
         button(
-            "Create and start Colima profile…", 0, "default", "--vm-action", "create"
+            "Create and start Colima profile…",
+            0,
+            "default",
+            "--vm-action",
+            "create",
+            icon=style.get("create", ""),
         )
     plugin_menu()
 
