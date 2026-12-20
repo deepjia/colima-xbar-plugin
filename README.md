@@ -11,12 +11,12 @@ Manage Apple Container and Colima from one macOS menu bar icon. Refreshing the m
 
 Install either backend or both. The plugin detects the installed commands.
 
-- **Apple Container** — Install the signed package from [Apple’s releases](https://github.com/apple/container/releases) on Apple silicon with macOS 26 or later. The plugin targets the 1.8.0 CLI. No Docker CLI required.
-- **Colima** — Install [Colima](https://github.com/abiosoft/colima) and the Docker CLI with Homebrew.
+| Backend | Install with Homebrew |
+| --- | --- |
+| [Apple Container](https://formulae.brew.sh/formula/container) | `brew install container` |
+| [Colima](https://github.com/abiosoft/colima) + Docker CLI | `brew install colima docker` |
 
-```sh
-brew install colima docker
-```
+Apple Container requires Apple silicon and macOS 26 or later. It works without Docker. To upgrade the Homebrew formula, stop the service with `container system stop` (this also stops its containers), then run `brew upgrade container`. For an [Apple installer](https://github.com/apple/container#upgrade-or-downgrade) installation, use `/usr/local/bin/update-container.sh` instead.
 
 ## Installation
 

@@ -11,12 +11,12 @@
 
 以下两种环境任选其一，也可以同时安装。插件自动识别已安装的命令。
 
-- **Apple Container** 适用于运行 macOS 26 或更高版本的 Apple 芯片 Mac。从 [Apple 发布页](https://github.com/apple/container/releases) 下载安装包即可，无需 Docker CLI。插件按 1.8.0 版命令行接口适配。
-- **Colima** 可用 Homebrew 一起安装 [Colima](https://github.com/abiosoft/colima) 和 Docker CLI。
+| 环境 | Homebrew 安装命令 |
+| --- | --- |
+| [Apple Container](https://formulae.brew.sh/formula/container) | `brew install container` |
+| [Colima](https://github.com/abiosoft/colima) + Docker CLI | `brew install colima docker` |
 
-```sh
-brew install colima docker
-```
+Apple Container 需要 Apple 芯片和 macOS 26 或更高版本，无需安装 Docker。升级前先运行 `container system stop`，这会同时停止该服务下的容器。通过 Homebrew 安装的版本用 `brew upgrade container` 升级，通过 [Apple 官方安装包](https://github.com/apple/container#upgrade-or-downgrade) 安装的版本用 `/usr/local/bin/update-container.sh` 升级。
 
 ## 安装
 
