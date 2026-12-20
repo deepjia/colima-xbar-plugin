@@ -5,7 +5,7 @@
 # Copyright 2021-2024, Joe Block <jpb@unixorn.net>
 #
 # <xbar.title>Colima Control</xbar.title>
-# <xbar.version>v2.4.1</xbar.version>
+# <xbar.version>v2.4.2</xbar.version>
 # <xbar.author>deepjia, Joe Block</xbar.author>
 # <xbar.author.github>deepjia,unixorn</xbar.author.github>
 # <xbar.desc>Control Colima VM</xbar.desc>
@@ -32,7 +32,7 @@ import subprocess  # nosec B404
 import sys
 import time
 
-VERSION = "2.4.1"
+VERSION = "2.4.2"
 IN_SWIFTBAR = "SWIFTBAR" in os.environ
 
 # Let the host choose the foreground in both light and dark mode.
@@ -606,6 +606,9 @@ function run(argv) {
     const config = JSON.parse(argv[0])
     const t = (en, zh) => config.chinese ? zh : en
     const app = $.NSApplication.sharedApplication
+    // osascript may start as a background process under a menu bar host.
+    // Accessory applications can own key windows without a Dock icon.
+    app.setActivationPolicy(1)
     const alert = $.NSAlert.alloc.init
     alert.messageText = config.create
         ? t('Create Colima profile', '创建 Colima 实例')
@@ -635,6 +638,9 @@ function run(argv) {
             field.bezeled = false
             field.drawsBackground = false
         } else {
+            field.enabled = true
+            field.selectable = true
+            field.editable = true
             editable.push(field)
         }
         if (unit) {
@@ -671,11 +677,28 @@ function run(argv) {
         ? t('Create & Start', '创建并启动')
         : t('Apply & Start', '应用并启动'))
     alert.addButtonWithTitle(t('Cancel', '取消'))
-    alert.window.initialFirstResponder = editable[0]
-    if (!config.check) {
-        app.activateIgnoringOtherApps(true)
-        if (alert.runModal !== 1000) return 'cancel'
+    alert.addButtonWithTitle(t('Step by step…', '分步输入…'))
+    const win = alert.window
+    win.initialFirstResponder = editable[0]
+    app.activateIgnoringOtherApps(true)
+    win.makeKeyAndOrderFront(null)
+    win.makeFirstResponder(editable[0])
+    editable[0].selectText(null)
+    if (config.check) {
+        // CI edits the actual AppKit field editor, not the model values.
+        for (const key of Object.keys(config.check)) {
+            const field = controls[key]
+            if (!win.makeFirstResponder(field)) throw Error('Focus failed: ' + key)
+            field.selectText(null)
+            field.currentEditor.insertText($(config.check[key]))
+        }
+    } else {
+        const result = alert.runModal
+        if (result === 1002) config.stepwise = true
+        else if (result !== 1000) return 'cancel'
     }
+    win.makeFirstResponder(null)
+    win.orderOut(null)
     for (const key of Object.keys(controls)) {
         config[key] = ObjC.unwrap(controls[key].stringValue).trim()
     }
@@ -703,6 +726,23 @@ def resource_form(values):
     return fields
 
 
+def stepwise_form(values):
+    fields = values.copy()
+    error = fields.pop("error", "")
+    prompts = {
+        "cpu": choose("CPU cores", "CPU 核数"),
+        "memory": choose("Memory (GiB)", "内存（GiB）"),
+        "disk": choose("Data disk (GiB, cannot shrink)", "数据盘（GiB，无法缩小）"),
+    }
+    if fields["create"]:
+        prompts = {"name": choose("Profile name", "实例名称"), **prompts}
+    for key, title in prompts.items():
+        prefix = error + "\n" if error else ""
+        fields[key] = dialog(prefix + title, fields[key])
+        error = ""
+    return fields
+
+
 def configure(vm, item=None):
     creating = item is None
     current = item or {}
@@ -716,7 +756,10 @@ def configure(vm, item=None):
     default = translation_default() if creating else None
     form = dict(original, name=vm, create=creating, translation=default)
     while True:
-        form = resource_form(form)
+        if not form.get("stepwise"):
+            form = resource_form(form)
+        if form.get("stepwise"):
+            form = stepwise_form(form)
         options = []
         growth = None
         try:

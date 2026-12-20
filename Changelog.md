@@ -1,3 +1,7 @@
+# Colima Control 2.4.2
+
+- Request keyboard focus when editing VM resources and offer step-by-step input through system dialogs.
+
 # Colima Control 2.4.1
 
 - Use inline groups on SwiftBar 2.1.0 and 2.1.1 to keep menu actions accessible after refresh. Add an optional `.fold.` filename override.
