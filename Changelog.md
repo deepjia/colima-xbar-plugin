@@ -1,3 +1,8 @@
+# Colima Control 2.3.0
+
+- Combine profile name, resource fields and translation into one native macOS form.
+- Show existing values, preserve input on validation errors and confirm irreversible disk growth separately.
+
 # Colima Control 2.2.0
 
 - Default new Apple silicon profiles to VZ translation on macOS 27 and later. Respect existing settings.

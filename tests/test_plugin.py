@@ -147,22 +147,73 @@ class TestPlugin(unittest.TestCase):
         self.assertEqual(self.run_cmd.call_args_list, [LIST, LIST])
 
     def test_edit_without_rosetta(self):
-        self.ask.side_effect = ["4", "", "", ""]
+        form = dict(cpu="4", memory="", disk="")
         self.run_cmd.side_effect = [json.dumps(STOP)] * 2 + ["", json.dumps(UP)]
-        self.vm("edit")
+        with patch.object(plugin, "resource_form", return_value=form):
+            self.vm("edit")
+        self.ask.assert_not_called()
         self.assertEqual(
             self.run_cmd.call_args_list[2],
             call("colima", "start", "--profile", "work", "--cpu", "4", timeout=600),
         )
 
     def test_create(self):
-        self.ask.side_effect = ["work", "", "", "", ""]
         self.run_cmd.side_effect = ["", "", "", json.dumps(UP)]
-        flags = ["--vm-type=vz", "--vz-rosetta"]
-        with patch.object(plugin, "new_profile_translation", return_value=flags):
+        self.mock(patch.object(plugin, "translation_default", return_value=True))
+        with patch.object(
+            plugin, "resource_form", side_effect=lambda values: values
+        ) as form:
             self.vm("create")
-        self.assertEqual(self.ask.call_count, 5)
+        form.assert_called_once()
+        self.ask.assert_not_called()
         self.assertIn("--vz-rosetta", self.run_cmd.call_args_list[2].args)
+
+    def test_expand_requires_confirmation(self):
+        stopped = json.dumps(dict(STOP, disk=40 * 2**30))
+        self.run_cmd.return_value = stopped
+        self.ask.side_effect = plugin.Cancelled()
+        values = dict(cpu="4", memory="2.5", disk="80")
+        with patch.object(plugin, "resource_form", return_value=values):
+            self.vm("edit")
+        message = self.ask.call_args.args[0]
+        self.assertIn("40 GiB → 80 GiB", message)
+        self.assertIn("cannot be undone", message)
+        self.assertEqual(self.run_cmd.call_args_list, [LIST])
+
+    def test_shrink_and_invalid_input_retain_fields(self):
+        item = dict(STOP, disk=64 * 2**30, cpus=2, memory=2**30)
+        seen = []
+
+        def respond(values):
+            seen.append(values.copy())
+            if len(seen) == 1:
+                return dict(values, cpu="4", disk="20")
+            if len(seen) == 2:
+                return dict(values, disk="80", memory="-5")
+            return dict(values, memory="2.5")
+
+        with patch.object(plugin, "resource_form", side_effect=respond):
+            name, flags = plugin.configure("work", item)
+        self.assertEqual(name, "work")
+        self.assertEqual(seen[0]["disk"], "64")
+        self.assertIn("cannot shrink", seen[1]["error"])
+        self.assertEqual(seen[1]["cpu"], "4")
+        self.assertIn("Invalid memory", seen[2]["error"])
+        self.assertEqual(flags, ["--cpu", "4", "--memory", "2.5", "--disk", "80"])
+        self.ask.assert_called_once()
+
+    def test_form_translation_opt_out(self):
+        self.mock(patch.object(plugin, "translation_default", return_value=True))
+        with patch.object(
+            plugin, "resource_form", side_effect=lambda v: dict(v, translation=False)
+        ):
+            self.assertEqual(plugin.configure("work"), ("work", ["--vz-rosetta=false"]))
+
+    def test_cancel_form(self):
+        self.run_cmd.return_value = "cancel"
+        self.vm("create")
+        self.assertEqual(self.run_cmd.call_args.args[0], "/usr/bin/osascript")
+        self.assertEqual(self.run_cmd.call_count, 1)
 
     def test_failure(self):
         self.run_cmd.side_effect = [json.dumps(UP), plugin.Error("stop failed")]
@@ -419,9 +470,7 @@ class TestPlugin(unittest.TestCase):
         with patch.object(sys, "platform", "darwin"), patch.object(
             plugin.platform, "machine", return_value="arm64"
         ), patch.object(plugin.platform, "mac_ver", return_value=("27.0.1",)):
-            self.assertEqual(
-                plugin.new_profile_translation(), ["--vm-type=vz", "--vz-rosetta"]
-            )
+            self.assertIs(plugin.translation_default(), True)
         self.ask.assert_not_called()
 
     def test_intel_does_not_enable_vz_translation(self):
@@ -429,16 +478,15 @@ class TestPlugin(unittest.TestCase):
         with patch.object(sys, "platform", "darwin"), patch.object(
             plugin.platform, "machine", return_value="x86_64"
         ), patch.object(plugin.platform, "mac_ver", return_value=("27.1",)):
-            self.assertEqual(plugin.new_profile_translation(), [])
+            self.assertIsNone(plugin.translation_default())
         self.ask.assert_not_called()
 
     def test_older_macos_offers_choice(self):
         with patch.object(sys, "platform", "darwin"), patch.object(
             plugin.platform, "machine", return_value="arm64"
         ), patch.object(plugin.platform, "mac_ver", return_value=("26.0",)):
-            self.ask.return_value = "n"
-            self.assertEqual(plugin.new_profile_translation(), [])
-        self.ask.assert_called_once()
+            self.assertIs(plugin.translation_default(), False)
+        self.ask.assert_not_called()
 
     def test_view_log_without_profile(self):
         plugin.save_log("work", ["colima", "start"], "info", "ok")

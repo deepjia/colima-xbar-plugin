@@ -32,6 +32,12 @@ Image inventory is cached for two minutes per profile. Use **Reload images** aft
 
 Cleanup checks the Docker context endpoint against the local Colima socket before and after confirmation. A changed candidate list cancels the operation. The plugin calls `docker image prune --force` only after confirmation. Docker decides which dangling images are unused at execution time. Avoid concurrent builds during cleanup. There is no bulk removal of tagged images, containers or volumes.
 
+## Resource editor
+
+Create a profile in one native macOS panel. Enter the profile name, CPU cores, memory and data disk size together. Leave new resource fields blank to use Colima defaults. On supported Apple silicon Macs the panel also offers a translation checkbox.
+
+When editing a stopped profile, unchanged or blank fields retain their values. Invalid fields can be corrected without retyping other entries. A separate confirmation shows the old and new data disk sizes before expansion. **An expanded disk cannot shrink in place.** Cancel to leave the configuration unchanged. Changing CPU or memory alone does not resize either disk.
+
 ## Controls
 
 - Running profiles offer Stop, Restart and Run command. Stopped profiles offer Start, Edit and start, and Delete. Transitional states are read-only. Start and stop use `colima start --profile NAME` and `colima stop --profile NAME`. Restart uses Colima's restart subcommand. Normal stops are graceful. Colima may activate a context on startup according to its configuration.
