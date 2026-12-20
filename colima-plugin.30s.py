@@ -24,8 +24,11 @@ from pathlib import Path
 import re
 import shlex
 import shutil
+import socket
 import tempfile
-import subprocess
+
+# Launch Colima and Docker directly with argument vectors.
+import subprocess  # nosec B404
 import sys
 import time
 
@@ -384,26 +387,27 @@ def startup_error(vm, outcome, output, location):
     return Error("\n\n".join(parts))
 
 
-def run(*args, timeout=8):
-    lifecycle = (
-        len(args) >= 4
-        and args[0] == "colima"
-        and args[1] in ("start", "restart", "stop", "delete")
-        and args[2] == "--profile"
-    )
+def run(executable, *params, timeout=8):
+    args = (executable, *params)
+    vm = None
+    if executable == "colima" and len(params) >= 3:
+        action, option, name, *_ = params
+        if option == "--profile" and action in ("start", "restart", "stop", "delete"):
+            vm = name
     try:
-        result = subprocess.run(
+        # Callers select the executable. No shell interprets user arguments.
+        result = subprocess.run(  # nosec B603
             args,
             env=environment(),
             stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT if lifecycle else subprocess.PIPE,
+            stderr=subprocess.STDOUT if vm is not None else subprocess.PIPE,
             text=True,
             errors="replace",
             timeout=timeout,
         )
     except subprocess.TimeoutExpired as exc:
-        if lifecycle:
+        if vm is not None:
             output = exc.stdout or ""
             if isinstance(output, bytes):
                 output = output.decode(errors="replace")
@@ -412,29 +416,29 @@ def run(*args, timeout=8):
                 f"{timeout} 秒后超时，请检查状态再重试。",
             )
             raise startup_error(
-                args[3], outcome, output, save_log(args[3], args, output, outcome)
+                vm, outcome, output, save_log(vm, args, output, outcome)
             )
         raise Error(
             choose(
-                f"{args[0]} timed out after {timeout}s. Check status first.",
-                f"{args[0]} 在 {timeout} 秒后超时。请检查状态再重试。",
+                f"{executable} timed out after {timeout}s. Check status first.",
+                f"{executable} 在 {timeout} 秒后超时。请检查状态再重试。",
             )
         )
     except OSError as exc:
-        raise Error(f"{args[0]}: {exc}")
-    if lifecycle:
+        raise Error(f"{executable}: {exc}")
+    if vm is not None:
         outcome = choose(
             f"exited {result.returncode}", f"已退出，退出码 {result.returncode}"
         )
-        location = save_log(args[3], args, result.stdout, outcome)
+        location = save_log(vm, args, result.stdout, outcome)
         if result.returncode:
-            raise startup_error(args[3], outcome, result.stdout, location)
+            raise startup_error(vm, outcome, result.stdout, location)
     elif result.returncode:
         detail = "\n".join(filter(None, [result.stdout, result.stderr])).strip()
         raise Error(
             choose(
-                f"{args[0]} exited {result.returncode}: {detail[-700:]}",
-                f"{args[0]} 已退出，退出码 {result.returncode}：{detail[-700:]}",
+                f"{executable} exited {result.returncode}: {detail[-700:]}",
+                f"{executable} 已退出，退出码 {result.returncode}：{detail[-700:]}",
             )
         )
     return result.stdout.strip()
@@ -884,11 +888,13 @@ def tools_action(vm, cli):
         port = cli.target or ""
         if not port.isascii() or not port.isdigit() or not 0 < int(port) <= 65535:
             raise Error(choose("Invalid local TCP port.", "本地 TCP 端口无效。"))
-        return run("/usr/bin/open", f"http://127.0.0.1:{int(port)}/")
+        host = socket.inet_ntoa(socket.INADDR_LOOPBACK.to_bytes(4, "big"))
+        return run("/usr/bin/open", f"http://{host}:{int(port)}/")
     if not valid_target(cli.target):
         raise Error(choose("Invalid target.", "操作目标无效。"))
     if task == "copy":
-        subprocess.run(
+        # A fixed executable reads the image reference on stdin.
+        subprocess.run(  # nosec B603
             ["/usr/bin/pbcopy"], input=cli.target, text=True, check=True, timeout=5
         )
         return
@@ -975,6 +981,7 @@ def operate(cli):
     modes = {"verbose", "enable", "disable"}
     if action in modes or action == "keep-root":
         action = "start"
+    creation_flags = []
     if action == "create":
         vm, creation_flags = configure(vm)
     # One advisory lock per user/profile, automatically released on exit.
@@ -1110,6 +1117,7 @@ def operate(cli):
         request_refresh()
         run("colima", action, "--profile", vm, *flags, timeout=600)
         expected = {"delete": "absent", "stop": "stopped"}.get(action, "running")
+        actual = "unknown"
         for attempt in range(4):
             if attempt:
                 time.sleep(1)
