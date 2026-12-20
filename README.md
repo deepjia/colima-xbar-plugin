@@ -13,7 +13,7 @@ Open [colima-plugin.30s.py](colima-plugin.30s.py), click **Download raw file**, 
 | SwiftBar | Choose **SwiftBar → Open Plugin Folder…**. This opens the folder you picked on first launch, for example `~/SwiftBar/`. |
 | xbar | `~/Library/Application Support/xbar/plugins/` or run `make install` from the repository root. |
 
-Replace the old script if upgrading. If the icon is missing, run `chmod +x colima-plugin.30s.py` in the plugin folder and refresh all plugins.
+Keep only one copy when upgrading. If the icon is missing, run `chmod +x colima-plugin.30s.py` in the plugin folder and refresh all plugins.
 
 ### Dependencies
 
@@ -37,12 +37,10 @@ Create a profile from the main menu. Leave resource fields blank for Colima defa
 
 | Filename | Effect |
 | --- | --- |
-| `colima-plugin.30s.py` | Refresh every 30 seconds. An outline means stopped, a filled icon means running. |
+| `colima-plugin.30s.py` | Refresh every 30 seconds. In SwiftBar, an outlined cube means stopped and a filled cube means running. |
 | `colima-plugin.10s.py` | Refresh every 10 seconds. |
 | `colima-plugin.30s.text.py` | Show Colima ○ or Colima ● instead of the icon. |
 | `colima-plugin.py` | SwiftBar loads once with no periodic refresh. Menu actions can still refresh it. |
-
-SwiftBar uses a monochrome cube by default. Older `sf_simple` filenames still work. Keep only one copy in your plugin folder.
 
 ## Troubleshooting
 

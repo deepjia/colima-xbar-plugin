@@ -37,12 +37,10 @@
 
 | 文件名 | 效果 |
 | --- | --- |
-| `colima-plugin.30s.py` | 每 30 秒刷新。空心表示全部停止，实心表示有实例运行。 |
+| `colima-plugin.30s.py` | 每 30 秒刷新。空心立方体表示全部停止，实心立方体表示有实例运行。 |
 | `colima-plugin.10s.py` | 每 10 秒刷新。 |
 | `colima-plugin.30s.text.py` | 用 Colima ○ 或 Colima ● 代替图标。 |
 | `colima-plugin.py` | SwiftBar 加载时运行，之后不会自动轮询。菜单操作仍可触发刷新。 |
-
-SwiftBar 默认显示单色立方体，旧文件名里的 `sf_simple` 可以省略。插件目录里只保留一份脚本即可。
 
 ## 常见问题
 
