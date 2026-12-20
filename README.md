@@ -47,6 +47,12 @@ To isolate a warning, **Disable VZ translation and start** requests `--vz-rosett
 
 The last two lifecycle command logs per profile are stored in `~/Library/Logs/ColimaControl/` with user-only file permissions. Start, restart, stop and delete rotate these files. Save a copy before further attempts. Logs may contain sensitive paths or environment details. Review and redact them before sharing. No log uploads are performed.
 
+### Root disk size mismatch
+
+When Lima refuses to shrink an existing root disk, the latest verbose startup log may show both sizes. A stopped profile then offers **Diagnostics → Keep … GiB root disk and start**. Check the proposed size before confirming. This passes the original root size via `--root-disk` and leaves `--disk` (container data) alone. No profile is recreated. Requires Colima with `--root-disk` support.
+
+If another action holds the lock, check the action name, PID and start time in the alert. Finish any open prompt or wait for the command. The presence of a lock file alone does not indicate a busy profile.
+
 ## Verification
 
 Run `make test` for offline tests. Run `./colima-plugin` to inspect the actual menu without starting anything. On a work Mac, use a disposable profile for the first Start → Stop → Start → Restart check. Verify its state in `colima list` and compare containers with `docker --context colima-NAME ps -a`. Cancel Delete and confirm the profile remains. Do not interrupt active workloads for testing.
