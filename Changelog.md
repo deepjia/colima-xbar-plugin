@@ -1,3 +1,8 @@
+# Container Control 3.0.0
+
+- Manage Apple Container and Colima independently from one menu. Add Apple service controls, image pulls, detached runs, container actions, disk usage and confirmed dangling image cleanup.
+- Replace the old plugin with `container-control.30s.py`. Existing language preferences and Colima logs stay in place.
+
 # Colima Control 2.4.3
 
 - Use system prompts directly. Retry only the invalid field with its original value and keep earlier answers.

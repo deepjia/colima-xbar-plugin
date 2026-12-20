@@ -1,5 +1,5 @@
 ---
-name: Colima menu tests
+name: Container menu tests
 "on":
   push:
     branches: [main, feature/colima-menu]
@@ -19,7 +19,7 @@ jobs:
       - name: Check executable install in a path with spaces
         run: |
           make install PLUGIN_DIR="$RUNNER_TEMP/Plugin Folder"
-          test -x "$RUNNER_TEMP/Plugin Folder/colima-plugin.30s.py"
+          test -x "$RUNNER_TEMP/Plugin Folder/container-control.30s.py"
   probe:
     runs-on: macos-15
     timeout-minutes: 5
@@ -31,7 +31,7 @@ jobs:
         run: |
           python3 - <<'PY'
           import runpy
-          probe = runpy.run_path("colima-plugin.30s.py")["translation_status"]
+          probe = runpy.run_path("container-control.30s.py")["translation_status"]
           status = probe()
           print(status)
           if status not in {"unsupported", "not installed", "available"}:
@@ -43,7 +43,7 @@ jobs:
           import runpy
           import subprocess
           import tempfile
-          plugin = runpy.run_path("colima-plugin.30s.py")
+          plugin = runpy.run_path("container-control.30s.py")
           def compile_script(*args, **kwargs):
               with tempfile.TemporaryDirectory() as tmp:
                   subprocess.run(["osacompile", "-o", tmp + "/prompt.scpt",
