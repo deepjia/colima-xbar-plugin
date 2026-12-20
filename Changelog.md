@@ -1,3 +1,8 @@
+# Colima Control 2.1.1
+
+- Use monochrome outline and filled menu icons. Stopped profiles no longer look like errors.
+- Use the system foreground for profile rows and remove the embedded light and dark icon sets.
+
 # Colima Control 2.1.0
 
 - Separate Linux translation warnings from VM failures using a read-only Apple framework probe.
