@@ -112,6 +112,7 @@ LABELS = {
     "unsupported": "不支持",
     "not installed": "未安装",
     "Starting": "启动中",
+    "Pulling": "拉取中",
     "Start": "启动",
     "Stop": "停止",
     "Restart": "重启",
@@ -1384,12 +1385,47 @@ def apple_run_image(ref):
             "Use host:guest ports (1–65535), or leave blank.",
             "请填写本机端口:容器端口（1–65535），或留空。",
         )
-    run("container", "run", "--detach", *options, ref, timeout=600)
+    apple_change("Starting", "run", "--detach", *options, ref)
+
+
+def apple_lock_path():
+    return Path.home() / "Library/Caches/ContainerControl/apple.lock"
+
+
+def apple_phase():
+    try:
+        with apple_lock_path().open() as lock:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_SH | fcntl.LOCK_NB)
+            except BlockingIOError:
+                phase = lock.read(20)
+                if phase in ("Starting", "Stopping", "Pulling"):
+                    return phase
+    except OSError:
+        pass
+    return ""
+
+
+def apple_change(phase, *args, timeout=600):
+    path = apple_lock_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a+") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise Error(
+                choose("Apple Container is busy.", "Apple Container 正在执行操作。")
+            )
+        lock.truncate(0)
+        lock.write(phase)
+        lock.flush()
+        request_refresh()
+        return run("container", *args, timeout=timeout)
 
 
 def apple_action(action, target):
     if action == "system-start":
-        run("container", "system", "start", "--enable-kernel-install", timeout=600)
+        apple_change("Starting", "system", "start", "--enable-kernel-install")
         if not apple_running():
             raise Error(
                 choose("Apple Container did not start.", "Apple Container 未启动。")
@@ -1406,7 +1442,7 @@ def apple_action(action, target):
                 "停止 Apple Container 及其全部运行中的容器？",
             )
         )
-        run("container", "system", "stop", timeout=180)
+        apple_change("Stopping", "system", "stop", timeout=180)
         if apple_running():
             raise Error(
                 choose(
@@ -1454,11 +1490,15 @@ def apple_action(action, target):
     }
     if action in commands:
         return terminal("container", *commands[action])
-    if action in ("image-delete", "pull"):
-        verb = "delete" if action == "image-delete" else "pull"
-        return run("container", "image", verb, target, timeout=600)
-    if action in ("start", "stop", "delete"):
-        return run("container", action, target, timeout=180)
+    if action == "image-delete":
+        return run("container", "image", "delete", target, timeout=600)
+    if action == "pull":
+        return apple_change("Pulling", "image", "pull", target)
+    if action == "delete":
+        return run("container", "delete", target, timeout=180)
+    if action in ("start", "stop"):
+        phase = "Starting" if action == "start" else "Stopping"
+        return apple_change(phase, action, target, timeout=180)
     raise Error(choose("Unknown action.", "未知操作。"))
 
 
@@ -1478,7 +1518,8 @@ def menu():
         return
     running = False
     apple_error = ""
-    if apple:
+    pending = apple_phase() if apple else ""
+    if apple and not pending:
         try:
             running = apple_running()
         except Error as exc:
@@ -1505,6 +1546,8 @@ def menu():
     busy = [
         state(i).title() for i in data.values() if state(i).title() in PHASES.values()
     ]
+    if pending:
+        busy.append(pending)
     if busy:
         title = (
             localized(busy[0])
@@ -1514,7 +1557,7 @@ def menu():
         if style:
             print(title + "… | sfimage=hourglass")
         else:
-            print("Colima " + title + "…")
+            print(("Containers " if pending else "Colima ") + title + "…")
     else:
         print(
             menu_title(
@@ -1524,7 +1567,9 @@ def menu():
         )
     print("---")
     if apple:
-        if apple_error:
+        if pending:
+            print("Apple Container · " + localized(pending) + "…")
+        elif apple_error:
             print(f"Apple Container · {apple_error} | color=orange")
         else:
             apple_menu(running)
@@ -1587,7 +1632,8 @@ def menu():
         print("---")
     language_menu()
     print(
-        f"Container Control {VERSION} | href=https://github.com/deepjia/colima-xbar-plugin"
+        f"Container Control {VERSION} | "
+        "href=https://github.com/deepjia/colima-xbar-plugin"
     )
 
 
@@ -1666,7 +1712,7 @@ def main():
         return 0
     except (Error, OSError, ValueError, subprocess.SubprocessError) as exc:
         if action:
-            if cli.vm_action:
+            if cli.vm_action or cli.apple:
                 # The lock has been released. Clear any progress label before the alert.
                 request_refresh()
             print(exc, file=sys.stderr)

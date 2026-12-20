@@ -445,6 +445,19 @@ class TestPlugin(unittest.TestCase):
             call("container", "system", "stop", timeout=180),
         )
 
+    def test_apple_pull_progress_clears_on_failure(self):
+        self.installed.side_effect = lambda exe: exe == "container"
+        self.run_cmd.side_effect = plugin.Error("pull failed")
+
+        def refresh():
+            self.assertIn("Apple Container · Pulling…", self.invoke())
+            self.run_cmd.assert_not_called()
+
+        with patch.object(plugin, "request_refresh", side_effect=refresh):
+            with self.assertRaises(plugin.Error):
+                plugin.apple_change("Pulling", "image", "pull", "demo")
+        self.assertEqual(plugin.apple_phase(), "")
+
     def test_apple_terminal(self):
         self.run_cmd.return_value = '{"status":"running"}'
         with patch.object(plugin, "terminal") as term:
