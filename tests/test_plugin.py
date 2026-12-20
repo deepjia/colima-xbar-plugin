@@ -83,13 +83,15 @@ class TestPlugin(unittest.TestCase):
         chinese = self.invoke()
         self.assertIn("work · 设置与诊断", chinese)
         self.assertIn("--✓ 简体中文", chinese)
-        line = next(s for s in chinese.splitlines() if s.startswith("启动 work |"))
+        line = next(
+            s for s in chinese.splitlines() if s.startswith("启动 Colima · work |")
+        )
         self.run_cmd.side_effect = [json.dumps(STOP), "", json.dumps(UP)]
         self.click(line)
         self.assertEqual(self.run_cmd.call_args_list[-2].args[1], "start")
         self.run_cmd.side_effect = None
         self.click(next(s for s in chinese.splitlines() if "--English |" in s))
-        self.assertIn("Start work |", self.invoke())
+        self.assertIn("Start Colima · work |", self.invoke())
         self.assertEqual(plugin.read_language(), "en")
 
     def test_system_language_and_override(self):
@@ -134,7 +136,11 @@ class TestPlugin(unittest.TestCase):
                 state = json.dumps(before)
                 self.run_cmd.side_effect = [state, "", ""]
                 lines = self.invoke().splitlines()
-                prefix = "Start work " if verb == "start" else "--" + verb.title() + " "
+                prefix = (
+                    "Start Colima · work "
+                    if verb == "start"
+                    else "--" + verb.title() + " "
+                )
                 line = next(s for s in lines if s.startswith(prefix))
                 self.run_cmd.reset_mock()
                 self.run_cmd.side_effect = [state, "", json.dumps(after)]
@@ -316,6 +322,75 @@ class TestPlugin(unittest.TestCase):
             self.vm("start", code=1)
             self.run_cmd.assert_not_called()
 
+    def test_common_log_folder_without_colima(self):
+        self.installed.side_effect = lambda exe: exe == "container"
+        self.run_cmd.return_value = '{"status":"unregistered"}'
+        self.invoke("--language", "zh-Hans")
+        menu = self.invoke()
+        self.assertEqual(menu.count("打开插件日志目录"), 1)
+        line = next(x for x in menu.splitlines() if x.startswith("打开插件日志目录 |"))
+        self.assertNotIn("--vm", line)
+        self.run_cmd.reset_mock()
+        self.click(line)
+        folder = self.home / "Library/Logs/ContainerControl"
+        self.assertTrue(folder.is_dir())
+        self.run_cmd.assert_called_once_with("/usr/bin/open", str(folder))
+
+    def test_common_running_menu(self):
+        self.installed.side_effect = lambda _: True
+        self.run_cmd.side_effect = [
+            '{"status":"running"}',
+            json.dumps(UP),
+            "[]",
+            "",
+            "[]",
+            "",
+        ]
+        menu = self.invoke()
+        self.assertEqual(menu.count("Open plugin log folder"), 1)
+        self.assertNotIn("Show Colima logs", menu)
+        lines = menu.splitlines()
+        for header in ("Apple Container · Running", "Colima · work · Running"):
+            children = []
+            for line in lines[lines.index(header) + 1 :]:
+                if not line.startswith("--") or line == "---":
+                    break
+                if not line.startswith("----"):
+                    children.append(line[2:].split(" |")[0])
+            self.assertEqual(
+                children[:4],
+                [
+                    "Containers (0/0 running)",
+                    "Images (0)",
+                    "Disk usage…",
+                    "Clean dangling images…",
+                ],
+            )
+            self.assertTrue(children[-1].startswith("Stop"))
+
+    def test_colima_log_folder(self):
+        self.assertEqual(plugin.log_path("work"), plugin.log_dir() / "Colima/work.log")
+
+    def test_apple_log_changes_only(self):
+        self.installed.side_effect = lambda exe: exe == "container"
+        self.run_cmd.return_value = '{"status":"unregistered"}'
+        self.invoke()
+        path = plugin.log_dir() / "AppleContainer/actions.log"
+        self.assertFalse(path.exists())
+        self.run_cmd.side_effect = [
+            '{"status":"running"}',
+            "ok",
+            '{"status":"running"}',
+            plugin.Error("failed"),
+        ]
+        self.invoke("--apple", "start", "--target", "web")
+        self.assertIn("container start web", path.read_text())
+        self.invoke("--apple", "stop", "--target", "web", code=1)
+        self.assertIn("failed", path.read_text())
+        self.assertIn(
+            "container start web", path.with_suffix(".previous.log").read_text()
+        )
+
     def test_no_runtime(self):
         self.installed.side_effect = lambda _: False
         menu = self.invoke()
@@ -399,7 +474,7 @@ class TestPlugin(unittest.TestCase):
             json.dumps(STOP),
         ]
         menu = self.invoke()
-        self.assertIn("Start work |", menu)
+        self.assertIn("Start Colima · work |", menu)
         self.assertNotIn("| bash=invalid", menu)
         self.run_cmd.side_effect = [
             '{"status":"running"}',
@@ -483,6 +558,7 @@ class TestPlugin(unittest.TestCase):
         self.run_cmd.side_effect = [
             json.dumps(UP),
             plugin.Error("not ready\n| bash=bad"),
+            "[]",
         ]
         menu = self.invoke()
         self.assertIn("--Stop", menu)
@@ -508,7 +584,7 @@ class TestPlugin(unittest.TestCase):
     def test_stopped_polls_only_colima(self):
         self.run_cmd.return_value = json.dumps(STOP)
         menu = self.invoke()
-        self.assertIn("Start work |", menu)
+        self.assertIn("Start Colima · work |", menu)
         self.assertNotIn("Images", menu)
         self.assertEqual(self.run_cmd.call_args_list, [LIST])
 
@@ -571,7 +647,7 @@ class TestPlugin(unittest.TestCase):
                 stopped, running, empty, again = [self.invoke() for _ in range(4)]
                 self.assertEqual(stopped, again)
                 self.assertIn("work · 设置与诊断 | fold=true", stopped)
-                self.assertIn("work · 运行中 docker+k3s | fold=true", running)
+                self.assertIn("Colima · work · 运行中 | fold=true", running)
                 self.assertIn("--停止 |", running)
                 self.assertIn("--容器（0/0 运行中）\n", empty)
                 for menu in (stopped, running, empty):

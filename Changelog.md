@@ -1,3 +1,8 @@
+# Container Control 3.0.1
+
+- Align the running menus and counts for Apple Container and Colima. Keep backend-specific controls below the shared actions.
+- Add a common plugin log folder with separate backend logs.
+
 # Container Control 3.0.0
 
 - Manage Apple Container and Colima independently from one menu. Add Apple service controls, image pulls, detached runs, container actions, disk usage and confirmed dangling image cleanup.

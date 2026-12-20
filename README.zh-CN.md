@@ -29,6 +29,12 @@ Apple Container 需要 Apple 芯片和 macOS 26 或更高版本，无需安装 D
 
 升级时请将旧版 `colima-plugin.30s.py` 移出插件目录。若图标没有出现，在插件目录执行 `chmod +x container-control.30s.py`，然后刷新全部插件。
 
+## 菜单
+
+展开运行中的后端，前四项依次是「容器」「镜像」「磁盘占用」「清理悬空镜像」，停止操作放在最后。Colima 的每个实例都有独立菜单。
+
+主菜单底部的「打开插件日志目录」会打开 `~/Library/Logs/ContainerControl/`。其中 `Colima` 按实例保存虚拟机日志，`AppleContainer` 记录通过插件执行的变更操作。要看容器本身的输出，请在对应容器下打开日志。
+
 ## Apple Container
 
 点「启动 Apple Container」启动服务，缺少默认 Linux 内核时会自动下载安装。停止服务会同时停止其容器，插件会先请你确认。
@@ -43,7 +49,7 @@ Apple Container 和 Colima 各自管理容器、镜像和存储。Apple 服务�
 
 | 入口 | 可以做什么 |
 | --- | --- |
-| 已停止 | 直接点「启动 default」，或在「default · 设置与诊断」里修改配置、排查启动问题。 |
+| 已停止 | 直接点「启动 Colima · default」，或在「Colima · default · 设置与诊断」里修改配置、排查启动问题。 |
 | 运行中的实例 | 停止、重启、通过 SSH 登录或执行命令。退出菜单栏应用不会停止虚拟机。 |
 | 容器 | 查看端口、打开本地网页、跟踪日志、进入终端或重启容器。 |
 | 镜像 | 拉取、查看详情、复制引用或移除镜像。点「刷新镜像列表」可跳过两分钟缓存。 |
@@ -65,7 +71,7 @@ Apple Container 和 Colima 各自管理容器、镜像和存储。Apple 服务�
 ## 常见问题
 
 - **刷新后菜单变灰**，请完全退出再打开 SwiftBar。为避开 [SwiftBar #515](https://github.com/swiftbar/SwiftBar/issues/515)，在 2.1.0 和 2.1.1 上点击分组会原地展开。其他 SwiftBar 版本可将文件改名为 `container-control.30s.fold.py` 强制使用此模式。
-- **启动失败**，在「设置与诊断 → 诊断」中选「启动并记录详细日志」，再看最近一次 Colima 日志和 Lima 宿主机日志。插件日志保存在 `~/Library/Logs/ColimaControl/`，分享前请隐去敏感信息。
+- **启动失败**，在「设置与诊断 → 诊断」中选「启动并记录详细日志」，再看最近一次 Colima 日志和 Lima 宿主机日志。分享前请隐去敏感信息。
 - **出现 Rosetta 警告**，搭载 Apple 芯片且运行 macOS 27 及以上版本的 Mac 新建实例时默认开启 VZ 的 Linux x86_64 转译。已有实例沿用原配置。宿主机支持转译不能保证虚拟机内已启用。
 - **看不到容器**，运行 `docker context ls` 检查连接。默认实例使用 `colima`，其他实例使用 `colima-实例名`。设置 `COLIMA_XBAR_DOCKER=0` 可关闭 Docker 轮询。
 
