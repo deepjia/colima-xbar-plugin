@@ -5,7 +5,7 @@
 # Copyright 2021-2024, Joe Block <jpb@unixorn.net>
 #
 # <xbar.title>Container Control</xbar.title>
-# <xbar.version>v3.0.1</xbar.version>
+# <xbar.version>v3.0.2</xbar.version>
 # <xbar.author>deepjia, Joe Block</xbar.author>
 # <xbar.author.github>deepjia,unixorn</xbar.author.github>
 # <xbar.desc>Manage Apple Container and Colima</xbar.desc>
@@ -33,7 +33,7 @@ import subprocess  # nosec B404
 import sys
 import time
 
-VERSION = "3.0.1"
+VERSION = "3.0.2"
 IN_SWIFTBAR = "SWIFTBAR" in os.environ
 
 # Let the host choose the foreground in both light and dark mode.
@@ -155,7 +155,7 @@ LABELS = {
     "Remove…": "删除…",
     "Disk usage…": "磁盘占用…",
     "Clean dangling images…": "清理悬空镜像…",
-    "Create and start profile…": "创建并启动实例…",
+    "Create and start Colima profile…": "创建并启动 Colima 实例…",
     "Open plugin log folder": "打开插件日志目录",
     "GiB RAM": "GiB 内存",
     "GiB data disk": "GiB 数据盘",
@@ -1709,7 +1709,9 @@ def menu():
                 icon=style.get("delete", ""),
             )
     if colima:
-        button("Create and start profile…", 0, "default", "--vm-action", "create")
+        button(
+            "Create and start Colima profile…", 0, "default", "--vm-action", "create"
+        )
     plugin_menu()
 
 

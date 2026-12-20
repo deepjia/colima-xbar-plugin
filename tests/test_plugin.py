@@ -97,11 +97,11 @@ class TestPlugin(unittest.TestCase):
     def test_system_language_and_override(self):
         self.detect.return_value = True
         self.run_cmd.return_value = json.dumps(STOP)
-        self.assertIn("创建并启动实例", self.invoke())
+        self.assertIn("创建并启动 Colima 实例", self.invoke())
         self.invoke("--language", "en")
-        self.assertIn("Create and start profile", self.invoke())
+        self.assertIn("Create and start Colima profile", self.invoke())
         self.invoke("--language", "auto")
-        self.assertIn("创建并启动实例", self.invoke())
+        self.assertIn("创建并启动 Colima 实例", self.invoke())
 
     def test_language_available_without_colima(self):
         self.run_cmd.side_effect = plugin.Error("no executable")
@@ -681,6 +681,30 @@ class TestPlugin(unittest.TestCase):
             menu = self.invoke()
             self.assertEqual(menu.splitlines()[0], " | sfimage=cube.fill")
             self.assertNotIn("color=", menu)
+
+    def test_first_colima_profile_is_visible_and_clickable(self):
+        self.run_cmd.return_value = "[]"
+        menu = self.invoke()
+        self.run_cmd.assert_called_once_with("colima", "list", "--json")
+        line = next(
+            row
+            for row in menu.splitlines()
+            if row.startswith("Create and start Colima profile… |")
+        )
+        self.ask.side_effect = plugin.Cancelled()
+        self.click(line)
+        self.ask.assert_called_once_with("Profile name", "default")
+        self.assertEqual(self.run_cmd.call_count, 1)
+
+    def test_first_colima_profile_alongside_apple(self):
+        self.installed.side_effect = lambda _: True
+        self.invoke("--language", "zh-Hans")
+        self.run_cmd.side_effect = ['{"status":"running"}', "", "[]", ""]
+        menu = self.invoke()
+        self.assertIn("Apple Container · 运行中", menu)
+        self.assertIn("\n创建并启动 Colima 实例… |", menu)
+        self.assertEqual(menu.count("--vm-action param4=create"), 1)
+        self.assertNotIn("启动 Colima · default", menu)
 
     def test_empty_menu_is_neutral(self):
         self.run_cmd.return_value = ""

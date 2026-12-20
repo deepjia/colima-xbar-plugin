@@ -1,3 +1,7 @@
+# Container Control 3.0.2
+
+- Name Colima in the main menu’s create action so it is visible before the first profile exists.
+
 # Container Control 3.0.1
 
 - Align the running menus and counts for Apple Container and Colima. Keep backend-specific controls below the shared actions.
