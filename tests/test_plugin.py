@@ -440,7 +440,6 @@ class TestPlugin(unittest.TestCase):
             self.assertEqual(plugin.new_profile_translation(), [])
         self.ask.assert_called_once()
 
-
     def test_view_log_without_profile(self):
         plugin.save_log("work", ["colima", "start"], "info", "ok")
         self.invoke("--vm", "work", "--diagnostic", "latest")
