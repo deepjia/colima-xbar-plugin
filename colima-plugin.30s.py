@@ -607,8 +607,8 @@ function run(argv) {
     const t = (en, zh) => config.chinese ? zh : en
     const app = $.NSApplication.sharedApplication
     // osascript may start as a background process under a menu bar host.
-    // Accessory applications can own key windows without a Dock icon.
     app.setActivationPolicy(1)
+    app.finishLaunching
     const alert = $.NSAlert.alloc.init
     alert.messageText = config.create
         ? t('Create Colima profile', '创建 Colima 实例')
@@ -680,10 +680,14 @@ function run(argv) {
     alert.addButtonWithTitle(t('Step by step…', '分步输入…'))
     const win = alert.window
     win.initialFirstResponder = editable[0]
-    app.activateIgnoringOtherApps(true)
     win.makeKeyAndOrderFront(null)
+    app.activateIgnoringOtherApps(true)
     // Activation completes on the main run loop, after the menu closes.
-    for (let i = 0; i < 20 && !win.isKeyWindow; i++) {
+    for (let i = 0; i < 30 && !win.isKeyWindow; i++) {
+        if (i % 5 === 0) {
+            app.activateIgnoringOtherApps(true)
+            win.makeKeyAndOrderFront(null)
+        }
         $.NSRunLoop.currentRunLoop.runUntilDate(
             $.NSDate.dateWithTimeIntervalSinceNow(0.05))
     }
@@ -701,6 +705,9 @@ function run(argv) {
             }
             editor.insertTextReplacementRange($(config.check[key]), editor.selectedRange)
         }
+    } else if (!win.isKeyWindow || editable[0].currentEditor.isNil()) {
+        // Never leave the user at a visible but unresponsive form.
+        config.stepwise = true
     } else {
         const result = alert.runModal
         if (result === 1002) config.stepwise = true
