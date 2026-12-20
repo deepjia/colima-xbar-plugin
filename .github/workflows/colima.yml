@@ -46,5 +46,6 @@ jobs:
               values = dict(name="demo", create=option is not None,
                             cpu="2", memory="2.5", disk="80",
                             translation=option, check=True)
-              assert form(values) == values
+              result = form(values)
+              assert result == values, (result, values)
           PY

@@ -412,7 +412,7 @@ function run(argv) {
     for (const key of Object.keys(controls)) {
         config[key] = ObjC.unwrap(controls[key].stringValue).trim()
     }
-    if (box) config.translation = box.state === 1
+    if (box) config.translation = Number(box.state) === 1
     return JSON.stringify(config)
 }
 """
