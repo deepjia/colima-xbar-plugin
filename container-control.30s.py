@@ -5,7 +5,7 @@
 # Copyright 2021-2024, Joe Block <jpb@unixorn.net>
 #
 # <xbar.title>Container Control</xbar.title>
-# <xbar.version>v3.0.0</xbar.version>
+# <xbar.version>v3.0.1</xbar.version>
 # <xbar.author>deepjia, Joe Block</xbar.author>
 # <xbar.author.github>deepjia,unixorn</xbar.author.github>
 # <xbar.desc>Manage Apple Container and Colima</xbar.desc>
@@ -15,6 +15,7 @@
 #
 
 import argparse
+from functools import partial
 import platform
 from urllib.parse import urlencode, urlunsplit
 import fcntl
@@ -32,7 +33,7 @@ import subprocess  # nosec B404
 import sys
 import time
 
-VERSION = "3.0.0"
+VERSION = "3.0.1"
 IN_SWIFTBAR = "SWIFTBAR" in os.environ
 
 # Let the host choose the foreground in both light and dark mode.
@@ -155,7 +156,7 @@ LABELS = {
     "Disk usage…": "磁盘占用…",
     "Clean dangling images…": "清理悬空镜像…",
     "Create and start profile…": "创建并启动实例…",
-    "Show Colima logs": "打开 Colima 日志目录",
+    "Open plugin log folder": "打开插件日志目录",
     "GiB RAM": "GiB 内存",
     "GiB data disk": "GiB 数据盘",
     "Enable": "开启",
@@ -275,11 +276,35 @@ def translation_note():
 
 
 def log_dir():
-    return Path.home() / "Library/Logs/ColimaControl"
+    return Path.home() / "Library/Logs/ContainerControl"
 
 
 def log_path(vm):
-    return log_dir() / (profile(vm) + ".log")
+    if vm is None:
+        return log_dir() / "AppleContainer/actions.log"
+    return log_dir() / "Colima" / (profile(vm) + ".log")
+
+
+def readable_log(vm, previous=False):
+    path = log_path(vm)
+    legacy = Path.home() / "Library/Logs/ColimaControl" / path.name
+    # Keep older diagnostics readable without moving or deleting user files.
+    candidates = (
+        path,
+        path.with_suffix(".previous.log"),
+        legacy,
+        legacy.with_suffix(".previous.log"),
+    )
+    files = [file for file in candidates if file.is_file()]
+    index = int(previous)
+    if len(files) > index:
+        return files[index]
+    return path.with_suffix(".previous.log") if previous else path
+
+
+def open_logs():
+    log_dir().mkdir(mode=0o700, parents=True, exist_ok=True)
+    run("/usr/bin/open", str(log_dir()))
 
 
 def lima_path(vm):
@@ -323,7 +348,7 @@ def shrink_sizes(vm, output):
 
 def recent_shrink(vm):
     try:
-        with log_path(vm).open("rb") as f:
+        with readable_log(vm).open("rb") as f:
             f.seek(max(0, os.fstat(f.fileno()).st_size - 32768))
             return shrink_sizes(vm, f.read().decode(errors="replace"))
     except OSError:
@@ -463,15 +488,10 @@ def diagnostics(vm, action):
     if action == "probe":
         report(translation_note(), alert=True)
         return
-    if action == "folder":
-        log_dir().mkdir(mode=0o700, parents=True, exist_ok=True)
-        return run("/usr/bin/open", str(log_dir()))
     if action == "lima-log":
         path = lima_path(vm)
     else:
-        path = log_path(vm)
-        if action == "previous":
-            path = path.with_suffix(".previous.log")
+        path = readable_log(vm, action == "previous")
     if not path.is_file():
         raise Error(choose(f"No log yet: {path}", f"暂无日志：{path}"))
     run("/usr/bin/open", "-t", str(path))
@@ -1180,18 +1200,26 @@ def resources(item):
     return " · ".join(parts)
 
 
+def container_heading(count, total):
+    group(
+        choose(
+            f"--Containers ({count}/{total} running)",
+            f"--容器（{count}/{total} 运行中）",
+        ),
+        has_children=bool(total),
+    )
+
+
+def image_heading(total):
+    group(choose(f"--Images ({total})", f"--镜像（{total}）"))
+
+
 def containers(vm):
     items = rows(
         docker(vm, "container", "ls", "-a", "--no-trunc", "--format", "{{json .}}")
     )
     count = sum(str(i.get("State")).lower() == "running" for i in items)
-    group(
-        choose(
-            f"--Containers ({count}/{len(items)} running)",
-            f"--容器（{count}/{len(items)} 运行中）",
-        ),
-        has_children=bool(items),
-    )
+    container_heading(count, len(items))
     choices = {
         "running": ("stop", "restart", "pause", "kill"),
         "paused": ("unpause", "stop"),
@@ -1231,12 +1259,20 @@ def containers(vm):
             button("Logs in Terminal", 3, vm, "--tool", "logs", "--target", cid)
             button("Inspect", 3, vm, "--tool", "inspect", "--target", cid)
             for verb in choices.get(status, ()):
-                button(verb.title(), 3, vm, "--container-action", verb, "--target", cid)
+                button(
+                    "Remove…" if verb == "rm" else verb.title(),
+                    3,
+                    vm,
+                    "--container-action",
+                    verb,
+                    "--target",
+                    cid,
+                )
 
 
 def images(vm):
     items = image_inventory(vm)
-    group(choose(f"--Images ({len(items)})", f"--镜像（{len(items)}）"))
+    image_heading(len(items))
     button("Pull new image…", 2, vm, "--pull-new-image")
     button("Reload images", 2, vm, "--tool", "refresh")
     for row in items:
@@ -1299,9 +1335,16 @@ def apple_button(label, action, target=None, depth=1):
     button(label, depth, None, "--apple", action, *args)
 
 
+def apple_state(item):
+    status = item.get("status")
+    if isinstance(status, dict):
+        status = status.get("state")
+    return clean(status or "unknown").lower()
+
+
 def apple_containers():
     items = rows(run("container", "list", "--all", "--format", "json"))
-    group(f"--{localized('Containers')} ({len(items)})", bool(items))
+    container_heading(sum(apple_state(item) == "running" for item in items), len(items))
     for item in items:
         config = item.get("configuration") or {}
         if not isinstance(config, dict):
@@ -1311,28 +1354,26 @@ def apple_containers():
             r"[a-zA-Z0-9][\w.-]*", name, re.ASCII
         ):
             raise Error(choose("Invalid container ID.", "容器标识无效。"))
-        status = item.get("status")
-        if isinstance(status, dict):
-            status = status.get("state")
-        status = clean(status or "unknown").lower()
+        status = apple_state(item)
         group(f"----{name} · {localized(status.title())}")
         image = config.get("image")
         if isinstance(image, dict) and image.get("reference"):
             print(choose("------Image · ", "------镜像 · ") + clean(image["reference"]))
         if status == "running":
-            apple_button("Stop", "stop", name, 3)
             apple_button("Shell (sh)", "shell", name, 3)
+        apple_button("Logs in Terminal", "logs", name, 3)
+        apple_button("Inspect", "inspect", name, 3)
+        if status == "running":
+            apple_button("Stop", "stop", name, 3)
         elif status == "stopped":
             apple_button("Start", "start", name, 3)
             apple_button("Remove…", "delete", name, 3)
-        apple_button("Logs in Terminal", "logs", name, 3)
-        apple_button("Inspect", "inspect", name, 3)
 
 
 def apple_images():
     # Quiet mode reads references without resolving every manifest.
     refs = run("container", "image", "list", "--quiet").splitlines()
-    group(f"--{localized('Images')} ({len(refs)})")
+    image_heading(len(refs))
     apple_button("Pull new image…", "pull", depth=2)
     for ref in refs:
         if not valid_target(ref):
@@ -1344,24 +1385,45 @@ def apple_images():
         apple_button("Remove…", "image-delete", ref, 3)
 
 
-def apple_menu(running):
-    if not running:
-        apple_button(
-            choose("Start Apple Container", "启动 Apple Container"),
-            "system-start",
-            depth=0,
-        )
-        return
-    group("Apple Container · " + localized("Running"))
-    for section in (apple_containers, apple_images):
+def inventory_menu(vm=None):
+    # Keep the same four primary entries regardless of backend.
+    sections = (
+        (apple_containers, apple_images)
+        if vm is None
+        else (partial(containers, vm), partial(images, vm))
+    )
+    for label, section in zip(("Containers", "Images"), sections):
         try:
             section()
         except Error as exc:
-            print(f"--{clean(exc)} | color=orange")
-    apple_button("Disk usage…", "usage")
-    apple_button("Clean dangling images…", "prune")
-    apple_button(
-        choose("Stop Apple Container…", "停止 Apple Container…"), "system-stop"
+            print(f"--{localized(label)} · {clean(exc)} | color=orange")
+    for label, action in (("Disk usage…", "disk"), ("Clean dangling images…", "prune")):
+        if vm is None:
+            apple_button(label, "usage" if action == "disk" else action)
+        else:
+            button(label, 1, vm, "--tool", action)
+
+
+def apple_menu(running, style):
+    if not running:
+        button(
+            choose("Start Apple Container", "启动 Apple Container"),
+            0,
+            None,
+            "--apple",
+            "system-start",
+            icon=style.get("start", ""),
+        )
+        return
+    group("Apple Container · " + localized("Running"))
+    inventory_menu()
+    button(
+        choose("Stop Apple Container…", "停止 Apple Container…"),
+        1,
+        None,
+        "--apple",
+        "system-stop",
+        icon=style.get("stop", ""),
     )
 
 
@@ -1406,6 +1468,18 @@ def apple_phase():
     return ""
 
 
+def apple_command(*args, timeout):
+    # Log changes only. Polls, interactive shells and container logs stay private.
+    command = ("container", *args)
+    try:
+        output = run(*command, timeout=timeout)
+    except Error as exc:
+        location = save_log(None, command, str(exc), "error")
+        raise Error(f"{exc}\n{location}") from exc
+    save_log(None, command, output, "ok")
+    return output
+
+
 def apple_change(phase, *args, timeout=600):
     path = apple_lock_path()
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -1420,7 +1494,7 @@ def apple_change(phase, *args, timeout=600):
         lock.write(phase)
         lock.flush()
         request_refresh()
-        return run("container", *args, timeout=timeout)
+        return apple_command(*args, timeout=timeout)
 
 
 def apple_action(action, target):
@@ -1461,7 +1535,7 @@ def apple_action(action, target):
             )
         )
         report(
-            run("container", "image", "prune", timeout=180)
+            apple_command("image", "prune", timeout=180)
             or choose("Cleanup finished", "清理完成"),
             alert=True,
         )
@@ -1491,15 +1565,25 @@ def apple_action(action, target):
     if action in commands:
         return terminal("container", *commands[action])
     if action == "image-delete":
-        return run("container", "image", "delete", target, timeout=600)
+        return apple_command("image", "delete", target, timeout=600)
     if action == "pull":
         return apple_change("Pulling", "image", "pull", target)
     if action == "delete":
-        return run("container", "delete", target, timeout=180)
+        return apple_command("delete", target, timeout=180)
     if action in ("start", "stop"):
         phase = "Starting" if action == "start" else "Stopping"
         return apple_change(phase, action, target, timeout=180)
     raise Error(choose("Unknown action.", "未知操作。"))
+
+
+def plugin_menu():
+    print("---")
+    button("Open plugin log folder", 0, None, "--open-logs")
+    language_menu()
+    print(
+        f"Container Control {VERSION} | "
+        "href=https://github.com/deepjia/colima-xbar-plugin"
+    )
 
 
 def menu():
@@ -1514,7 +1598,7 @@ def menu():
             )
             + " | href=https://github.com/deepjia/colima-xbar-plugin"
         )
-        language_menu()
+        plugin_menu()
         return
     running = False
     apple_error = ""
@@ -1572,69 +1656,76 @@ def menu():
         elif apple_error:
             print(f"Apple Container · {apple_error} | color=orange")
         else:
-            apple_menu(running)
-        print("---")
+            apple_menu(running, style)
     if apple and colima:
-        print("Colima")
+        print("---")
     if colima_error:
         print(f"Colima · {colima_error} | color=orange")
     for vm, item in sorted(data.items()):
         status = state(item)
-        runtime = clean(item.get("runtime") or "")
+        title = f"Colima · {vm}"
         if status == "stopped":
-            caption = choose(f"Start {vm}", f"启动 {vm}")
+            caption = choose(f"Start {title}", f"启动 {title}")
             button(caption, 0, vm, "--vm-action", "start", icon=style.get("start", ""))
-            group(choose(f"{vm} · Settings and diagnostics", f"{vm} · 设置与诊断"))
+            group(
+                choose(f"{title} · Settings and diagnostics", f"{title} · 设置与诊断")
+            )
         else:
-            group(f"{vm} · {localized(status.title())} {runtime}".rstrip())
-        if resources(item):
-            print("--" + resources(item))
+            group(f"{title} · {localized(status.title())}")
         if status.title() in PHASES.values():
             print("--" + localized(status.title()) + "…")
             continue
         if status != "running":
             invalidate(vm)
-        if status == "running":
-            button("SSH in Terminal", 1, vm, "--tool", "ssh")
-        actions = {
-            "running": ("stop", "restart", "ssh"),
-            "stopped": ("edit", "delete"),
-        }
-        for verb in actions.get(status, ()):
-            label = {
-                "ssh": "Run command…",
-                "edit": "Edit and start…",
-                "delete": "Delete profile…",
-            }.get(verb, verb.title())
-            icon = style.get(verb, "")
-            button(label, 1, vm, "--vm-action", verb, icon=icon)
-        diagnostic_menu(vm, status == "stopped")
-        if (
+        docker_menu = (
             status == "running"
             and docker_enabled(item)
             and os.getenv("COLIMA_XBAR_DOCKER") != "0"
-        ):
+        )
+        if docker_menu:
+            inventory_menu(vm)
+        details = " · ".join(
+            filter(None, [clean(item.get("runtime") or ""), resources(item)])
+        )
+        if details:
+            print("--" + details)
+        if docker_menu:
             print("--" + choose("Docker context · ", "Docker 上下文 · ") + context(vm))
-            for section in (containers, images):
-                try:
-                    section(vm)
-                except Error as exc:
-                    print(
-                        f"--{localized(section.__name__.title())}: {clean(exc)}"
-                        " | color=orange"
-                    )
-                    break
-            button("Disk usage…", 1, vm, "--tool", "disk")
-            button("Clean dangling images…", 1, vm, "--tool", "prune")
+        if status == "running":
+            button("SSH in Terminal", 1, vm, "--tool", "ssh", icon=style.get("ssh", ""))
+            button("Run command…", 1, vm, "--vm-action", "ssh")
+        if status == "stopped":
+            button(
+                "Edit and start…",
+                1,
+                vm,
+                "--vm-action",
+                "edit",
+                icon=style.get("edit", ""),
+            )
+        diagnostic_menu(vm, status == "stopped")
+        if status == "running":
+            button(
+                "Restart",
+                1,
+                vm,
+                "--vm-action",
+                "restart",
+                icon=style.get("restart", ""),
+            )
+            button("Stop", 1, vm, "--vm-action", "stop", icon=style.get("stop", ""))
+        elif status == "stopped":
+            button(
+                "Delete profile…",
+                1,
+                vm,
+                "--vm-action",
+                "delete",
+                icon=style.get("delete", ""),
+            )
     if colima:
         button("Create and start profile…", 0, "default", "--vm-action", "create")
-        button("Show Colima logs", 0, "default", "--diagnostic", "folder")
-        print("---")
-    language_menu()
-    print(
-        f"Container Control {VERSION} | "
-        "href=https://github.com/deepjia/colima-xbar-plugin"
-    )
+    plugin_menu()
 
 
 def main():
@@ -1686,11 +1777,13 @@ def main():
     actions.add_argument("--pull-new-image", action="store_true")
     actions.add_argument("--language", choices=LANGUAGES)
     actions.add_argument("--apple", choices=APPLE_ACTIONS)
+    actions.add_argument("--open-logs", action="store_true")
     cli = parser.parse_args()
     LANGUAGE = read_language()
     CHINESE = LANGUAGE == "zh-Hans" or (LANGUAGE == "auto" and system_chinese())
     action = (
         cli.language
+        or cli.open_logs
         or cli.apple
         or cli.diagnostic
         or cli.tool
@@ -1702,6 +1795,8 @@ def main():
     try:
         if cli.language:
             write_language(cli.language)
+        elif cli.open_logs or cli.diagnostic == "folder":
+            open_logs()
         elif cli.apple:
             apple_action(cli.apple, cli.target)
         elif action:
@@ -1718,9 +1813,8 @@ def main():
             print(exc, file=sys.stderr)
             report(str(exc), alert=True)
             return 1
-        print("Colima ! | color=orange\n---\n" + clean(exc))
-        button("Show Colima logs", 0, "default", "--diagnostic", "folder")
-        language_menu()
+        print("Containers ! | color=orange\n---\n" + clean(exc))
+        plugin_menu()
     return 0
 
 

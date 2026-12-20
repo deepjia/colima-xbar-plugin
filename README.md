@@ -29,6 +29,12 @@ Open [container-control.30s.py](container-control.30s.py), click **Download raw 
 
 Move the old `colima-plugin.30s.py` out of the plugin folder when upgrading. If the icon is missing, run `chmod +x container-control.30s.py` in the plugin folder and refresh all plugins.
 
+## Menu
+
+Open a running backend to find **Containers**, **Images**, **Disk usage** and **Clean dangling images** in that order. Stop is at the bottom. Colima has one menu per profile.
+
+**Open plugin log folder** opens `~/Library/Logs/ContainerControl/`. The `Colima` folder contains VM logs by profile. The `AppleContainer` folder records changes made through the plugin. Container output is available from each container’s Logs action.
+
 ## Apple Container
 
 Click **Start Apple Container** to start services and install the default kernel if needed. Stopping the service also stops its containers. The plugin asks first.
@@ -43,7 +49,7 @@ Apple Container and Colima have separate images, containers and storage. The cub
 
 | Where | Actions |
 | --- | --- |
-| Stopped | Click **Start default** directly or open **default · Settings and diagnostics** to edit resources or troubleshoot startup. |
+| Stopped | Click **Start Colima · default** directly or open **Colima · default · Settings and diagnostics** to edit resources or troubleshoot startup. |
 | Running | Stop, restart, open SSH or run a command. Quitting the menu bar app leaves the VM running. |
 | Containers | Check ports, open a local web service, follow logs, open a shell or restart a container. |
 | Images | Pull, inspect, copy a reference or remove an image. **Reload images** bypasses the two-minute cache. |
@@ -65,7 +71,7 @@ Create a profile from the main menu. The plugin asks for CPU, memory and disk in
 ## Troubleshooting
 
 - **Grey submenu after a refresh** — Quit and reopen SwiftBar once. For [SwiftBar #515](https://github.com/swiftbar/SwiftBar/issues/515), versions 2.1.0 and 2.1.1 use inline groups. Click to expand them. To force this mode on other SwiftBar versions, rename the file to `container-control.30s.fold.py`.
-- **Startup failed** — Open **Settings and diagnostics → Diagnostics → Start with verbose logging**. Check the latest Colima log and Lima host log. Logs are in `~/Library/Logs/ColimaControl/`. Redact sensitive details before sharing.
+- **Startup failed** — Open **Settings and diagnostics → Diagnostics → Start with verbose logging**. Check the latest Colima log and Lima host log. Older logs remain in `~/Library/Logs/ColimaControl/`. Redact sensitive details before sharing.
 - **Rosetta warning** — New Apple silicon profiles on macOS 27+ default to VZ with Linux x86_64 translation. Existing profiles retain their settings. A host capability check cannot confirm guest activation.
 - **Docker missing** — Check `docker context ls`. The plugin uses `colima` for default and `colima-NAME` for other profiles. Set `COLIMA_XBAR_DOCKER=0` to skip Docker polling.
 
