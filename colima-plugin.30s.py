@@ -696,9 +696,10 @@ function run(argv) {
     win.makeFirstResponder(editable[0])
     editable[0].selectText(null)
     const ready = win.isKeyWindow && !editable[0].currentEditor.isNil()
+    if (!ready) config.stepwise = true
     if (config.check) {
         if (editable[0].currentEditor.isNil()) {
-            throw Error('No initial editor, key=' + win.isKeyWindow + ', active=' + app.isActive)
+            throw Error('No initial field editor')
         }
         config.focus = {key: win.isKeyWindow, active: app.isActive}
         // CI edits the actual AppKit field editor, not the model values.
@@ -713,12 +714,10 @@ function run(argv) {
                     + ', attached=' + !field.window.isNil() + ', first='
                     + ObjC.unwrap(win.firstResponder.className))
             }
-            editor.insertTextReplacementRange($(config.check[key]), editor.selectedRange)
+            editor.insertTextReplacementRange(
+                $(config.check[key]), editor.selectedRange)
         }
-    } else if (!ready) {
-        // Never leave the user at a visible but unresponsive form.
-        config.stepwise = true
-    } else {
+    } else if (ready) {
         const result = alert.runModal
         if (result === 1002) config.stepwise = true
         else if (result !== 1000) return 'cancel'
@@ -780,7 +779,7 @@ def configure(vm, item=None):
             f"{value / scale:g}" if isinstance(value, (int, float)) else ""
         )
     default = translation_default() if creating else None
-    form = dict(original, name=vm, create=creating, translation=default)
+    form: dict = dict(original, name=vm, create=creating, translation=default)
     while True:
         if not form.get("stepwise"):
             form = resource_form(form)
