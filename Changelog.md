@@ -2,7 +2,7 @@
 
 - Choose Simplified Chinese, English or the system language from the menu.
 - Show a direct Start action for each stopped profile.
-- Rename the single executable source to `colima-plugin.py`, remove the legacy Lima script and add a Simplified Chinese guide.
+- Rename the single executable source to `colima-plugin.30s.py`, remove the legacy Lima script and add a Simplified Chinese guide.
 
 # Colima Control 2.3.0
 

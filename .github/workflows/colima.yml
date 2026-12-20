@@ -31,7 +31,7 @@ jobs:
         run: |
           python3 - <<'PY'
           import runpy
-          probe = runpy.run_path("colima-plugin.py")["translation_status"]
+          probe = runpy.run_path("colima-plugin.30s.py")["translation_status"]
           status = probe()
           print(status)
           if status not in {"unsupported", "not installed", "available"}:
@@ -41,7 +41,7 @@ jobs:
         run: |
           python3 - <<'PY'
           import runpy
-          form = runpy.run_path("colima-plugin.py")["resource_form"]
+          form = runpy.run_path("colima-plugin.30s.py")["resource_form"]
           for option in (True, False, None):
               values = dict(name="demo", create=option is not None,
                             cpu="2", memory="2.5", disk="80",

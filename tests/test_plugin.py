@@ -14,7 +14,7 @@ from pathlib import Path
 from unittest.mock import patch, call
 
 loader = SourceFileLoader(
-    "colima", str(Path(__file__).resolve().parents[1] / "colima-plugin.py")
+    "colima", str(Path(__file__).resolve().parents[1] / "colima-plugin.30s.py")
 )
 spec = spec_from_loader(loader.name, loader)
 if spec is None:
@@ -102,6 +102,14 @@ class TestPlugin(unittest.TestCase):
         self.assertIn("Language / 简体中文", self.invoke())
         self.invoke("--language", "zh-Hans")
         self.assertIn("语言 / Language", self.invoke())
+
+    def test_chinese_docker_menu_depth(self):
+        self.invoke("--language", "zh-Hans")
+        self.run_cmd.side_effect = [json.dumps(UP), "", ""]
+        lines = self.invoke().splitlines()
+        self.assertIn("--Docker 上下文 · colima-work", lines)
+        self.assertIn("--容器（0/0 运行中）", lines)
+        self.assertIn("--镜像（0）", lines)
 
     def test_chinese_disk_warning(self):
         self.invoke("--language", "zh-Hans")

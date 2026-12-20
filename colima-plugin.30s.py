@@ -1341,7 +1341,7 @@ def menu():
             and docker_enabled(item)
             and os.getenv("COLIMA_XBAR_DOCKER") != "0"
         ):
-            print(choose("--Docker context · ", "Docker 上下文 · ") + context(vm))
+            print("--" + choose("Docker context · ", "Docker 上下文 · ") + context(vm))
             for section in (containers, images):
                 try:
                     section(vm)
