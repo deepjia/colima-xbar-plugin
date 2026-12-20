@@ -1,3 +1,7 @@
+# Colima Control 2.4.3
+
+- Use system prompts directly. Retry only the invalid field with its original value and keep earlier answers.
+
 # Colima Control 2.4.2
 
 - Request keyboard focus when editing VM resources and offer step-by-step input through system dialogs.
