@@ -73,7 +73,9 @@ class TestPlugin(unittest.TestCase):
         fields = dict(s.split("=", 1) for s in shlex.split(line.split("|", 1)[1]))
         self.assertEqual(fields["bash"], self.script)
         self.assertEqual(fields["refresh"], "true")
-        args = [fields[f"param{i}"] for i in range(1, len(fields) - 2)]
+        args = []
+        while f"param{len(args) + 1}" in fields:
+            args.append(fields[f"param{len(args) + 1}"])
         return self.invoke(*args, **kw)
 
     def test_language_switch_and_stopped_button(self):
@@ -113,7 +115,7 @@ class TestPlugin(unittest.TestCase):
         self.invoke("--language", "zh-Hans")
         self.run_cmd.side_effect = [json.dumps(UP), "", ""]
         lines = self.invoke().splitlines()
-        self.assertIn("--Docker 上下文 · colima-work", lines)
+        self.assertIn("----Docker 上下文 · colima-work", lines)
         self.assertIn("--容器（0/0 运行中）", lines)
         self.assertIn("--镜像（0）", lines)
 
@@ -358,15 +360,22 @@ class TestPlugin(unittest.TestCase):
                 if not line.startswith("----"):
                     children.append(line[2:].split(" |")[0])
             self.assertEqual(
-                children[:4],
+                children[:3],
                 [
                     "Containers (0/0 running)",
                     "Images (0)",
-                    "Disk usage…",
-                    "Clean dangling images…",
+                    "Storage",
                 ],
             )
-            self.assertTrue(children[-1].startswith("Stop"))
+            if header.startswith("Apple"):
+                self.assertEqual(children[3:], ["Stop Apple Container…"])
+            else:
+                self.assertEqual(children[3:], ["Profile tools", "Restart", "Stop"])
+        self.assertEqual(menu.count("----Disk usage… |"), 2)
+        self.assertEqual(menu.count("----Clean dangling images… |"), 2)
+        self.assertIn("----SSH in Terminal |", menu)
+        self.assertIn("----Run command… |", menu)
+        self.assertEqual(menu.count("\n-----\n"), 2)
 
     def test_colima_log_folder(self):
         self.assertEqual(plugin.log_path("work"), plugin.log_dir() / "Colima/work.log")
@@ -649,14 +658,18 @@ class TestPlugin(unittest.TestCase):
                 self.assertIn("work · 设置与诊断 | fold=true", stopped)
                 self.assertIn("Colima · work · 运行中 | fold=true", running)
                 self.assertIn("--停止 |", running)
-                self.assertIn("--容器（0/0 运行中）\n", empty)
+                self.assertIn("--存储 | sfimage=internaldrive fold=true", running)
+                self.assertIn("--诊断 | sfimage=stethoscope fold=true", stopped)
+                self.assertIn("--容器（0/0 运行中） | sfimage=cube\n", empty)
                 for menu in (stopped, running, empty):
                     lines = menu.splitlines()
                     for parent, child in zip(lines, lines[1:]):
-                        if "---" in (parent, child):
+                        if not parent.strip("-") or not child.strip("-"):
                             continue
                         if indent(child) > indent(parent):
-                            self.assertTrue(parent.endswith(" | fold=true"), parent)
+                            self.assertIn(
+                                "fold=true", parent.partition("|")[2].split(), parent
+                            )
 
     def test_native_submenus_and_manual_fold(self):
         self.run_cmd.return_value = json.dumps(STOP)
@@ -681,6 +694,49 @@ class TestPlugin(unittest.TestCase):
             menu = self.invoke()
             self.assertEqual(menu.splitlines()[0], " | sfimage=cube.fill")
             self.assertNotIn("color=", menu)
+
+    def test_swiftbar_create_icon_and_click(self):
+        self.installed.side_effect = lambda _: True
+        self.run_cmd.side_effect = ['{"status":"unregistered"}', "[]"]
+        with patch.object(plugin, "IN_SWIFTBAR", True):
+            menu = self.invoke()
+            self.assertIn("Start Apple Container | sfimage=play ", menu)
+            create = next(
+                row
+                for row in menu.splitlines()
+                if row.startswith("Create and start Colima")
+            )
+            self.assertIn(" | sfimage=plus.circle ", create)
+            self.ask.side_effect = plugin.Cancelled()
+            self.click(create)
+            self.ask.assert_called_once_with("Profile name", "default")
+
+    def test_storage_routes_to_selected_backend(self):
+        self.installed.side_effect = lambda _: True
+        active = '{"status":"running"}'
+        self.run_cmd.side_effect = [
+            active,
+            json.dumps(UP),
+            "[]",
+            "",
+            "[]",
+            "",
+            active,
+            "usage",
+            json.dumps(UP),
+            "usage",
+        ]
+        with patch.object(plugin, "IN_SWIFTBAR", True):
+            menu = self.invoke()
+        self.assertEqual(menu.count("--Storage | sfimage=internaldrive"), 2)
+        disk = [row for row in menu.splitlines() if row.startswith("----Disk usage… |")]
+        self.click(disk[0])
+        self.assertEqual(self.run_cmd.call_args.args, ("container", "system", "df"))
+        self.click(disk[1])
+        self.assertEqual(
+            self.run_cmd.call_args.args,
+            ("docker", "--context", "colima-work", "system", "df"),
+        )
 
     def test_first_colima_profile_is_visible_and_clickable(self):
         self.run_cmd.return_value = "[]"

@@ -31,7 +31,7 @@ Move the old `colima-plugin.30s.py` out of the plugin folder when upgrading. If 
 
 ## Menu
 
-Open a running backend to find **Containers**, **Images**, **Disk usage** and **Clean dangling images** in that order. Stop is at the bottom. Colima has one menu per profile.
+Both backends start with **Containers**, **Images** and **Storage**. Open **Storage** for disk usage and dangling image cleanup. Each running Colima profile also has **Profile tools** for resources, Docker context, SSH, commands and diagnostics. Restart and stop are below the divider.
 
 **Open plugin log folder** opens `~/Library/Logs/ContainerControl/`. The `Colima` folder contains VM logs by profile. The `AppleContainer` folder records changes made through the plugin. Container output is available from each container’s Logs action.
 
