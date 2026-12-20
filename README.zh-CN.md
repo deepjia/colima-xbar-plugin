@@ -71,7 +71,7 @@ Apple Container 和 Colima 各自管理容器、镜像和存储。Apple 服务�
 ## 常见问题
 
 - **刷新后菜单变灰**，请完全退出再打开 SwiftBar。为避开 [SwiftBar #515](https://github.com/swiftbar/SwiftBar/issues/515)，在 2.1.0 和 2.1.1 上点击分组会原地展开。其他 SwiftBar 版本可将文件改名为 `container-control.30s.fold.py` 强制使用此模式。
-- **启动失败**，在「设置与诊断 → 诊断」中选「启动并记录详细日志」，再看最近一次 Colima 日志和 Lima 宿主机日志。旧版日志仍保存在 `~/Library/Logs/ColimaControl/`，分享前请隐去敏感信息。
+- **启动失败**，在「设置与诊断 → 诊断」中选「启动并记录详细日志」，再看最近一次 Colima 日志和 Lima 宿主机日志。分享前请隐去敏感信息。
 - **出现 Rosetta 警告**，搭载 Apple 芯片且运行 macOS 27 及以上版本的 Mac 新建实例时默认开启 VZ 的 Linux x86_64 转译。已有实例沿用原配置。宿主机支持转译不能保证虚拟机内已启用。
 - **看不到容器**，运行 `docker context ls` 检查连接。默认实例使用 `colima`，其他实例使用 `colima-实例名`。设置 `COLIMA_XBAR_DOCKER=0` 可关闭 Docker 轮询。
 

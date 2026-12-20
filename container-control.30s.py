@@ -285,23 +285,6 @@ def log_path(vm):
     return log_dir() / "Colima" / (profile(vm) + ".log")
 
 
-def readable_log(vm, previous=False):
-    path = log_path(vm)
-    legacy = Path.home() / "Library/Logs/ColimaControl" / path.name
-    # Keep older diagnostics readable without moving or deleting user files.
-    candidates = (
-        path,
-        path.with_suffix(".previous.log"),
-        legacy,
-        legacy.with_suffix(".previous.log"),
-    )
-    files = [file for file in candidates if file.is_file()]
-    index = int(previous)
-    if len(files) > index:
-        return files[index]
-    return path.with_suffix(".previous.log") if previous else path
-
-
 def open_logs():
     log_dir().mkdir(mode=0o700, parents=True, exist_ok=True)
     run("/usr/bin/open", str(log_dir()))
@@ -348,7 +331,7 @@ def shrink_sizes(vm, output):
 
 def recent_shrink(vm):
     try:
-        with readable_log(vm).open("rb") as f:
+        with log_path(vm).open("rb") as f:
             f.seek(max(0, os.fstat(f.fileno()).st_size - 32768))
             return shrink_sizes(vm, f.read().decode(errors="replace"))
     except OSError:
@@ -491,7 +474,9 @@ def diagnostics(vm, action):
     if action == "lima-log":
         path = lima_path(vm)
     else:
-        path = readable_log(vm, action == "previous")
+        path = log_path(vm)
+        if action == "previous":
+            path = path.with_suffix(".previous.log")
     if not path.is_file():
         raise Error(choose(f"No log yet: {path}", f"暂无日志：{path}"))
     run("/usr/bin/open", "-t", str(path))
@@ -1735,7 +1720,7 @@ def main():
     parser.add_argument("--target")
     actions = parser.add_mutually_exclusive_group()
     actions.add_argument(
-        "--diagnostic", choices=("probe", "latest", "previous", "lima-log", "folder")
+        "--diagnostic", choices=("probe", "latest", "previous", "lima-log")
     )
     actions.add_argument(
         "--vm-action",
@@ -1795,7 +1780,7 @@ def main():
     try:
         if cli.language:
             write_language(cli.language)
-        elif cli.open_logs or cli.diagnostic == "folder":
+        elif cli.open_logs:
             open_logs()
         elif cli.apple:
             apple_action(cli.apple, cli.target)

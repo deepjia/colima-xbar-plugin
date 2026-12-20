@@ -368,17 +368,8 @@ class TestPlugin(unittest.TestCase):
             )
             self.assertTrue(children[-1].startswith("Stop"))
 
-    def test_legacy_diagnostics_and_new_log_paths(self):
-        legacy = self.home / "Library/Logs/ColimaControl/work.log"
-        legacy.parent.mkdir(parents=True)
-        legacy.write_text(SHRINK)
-        self.assertEqual(plugin.recent_shrink("work"), (150, 20))
-        self.assertEqual(plugin.readable_log("work"), legacy)
-        plugin.save_log("work", ["colima", "start"], "ok", "ok")
-        self.assertEqual(plugin.readable_log("work", True), legacy)
+    def test_colima_log_folder(self):
         self.assertEqual(plugin.log_path("work"), plugin.log_dir() / "Colima/work.log")
-        self.assertIsNone(plugin.recent_shrink("work"))
-        self.assertEqual(legacy.read_text(), SHRINK)
 
     def test_apple_log_changes_only(self):
         self.installed.side_effect = lambda exe: exe == "container"

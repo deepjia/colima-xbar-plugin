@@ -1,7 +1,7 @@
 # Container Control 3.0.1
 
 - Align the running menus and counts for Apple Container and Colima. Keep backend-specific controls below the shared actions.
-- Add a common plugin log folder with separate backend logs and retain access to legacy Colima diagnostics.
+- Add a common plugin log folder with separate backend logs.
 
 # Container Control 3.0.0
 
