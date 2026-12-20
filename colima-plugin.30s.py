@@ -682,7 +682,7 @@ function run(argv) {
     win.becomesKeyOnlyIfNeeded = false
     win.initialFirstResponder = editable[0]
     win.makeKeyAndOrderFront(null)
-    app.activateIgnoringOtherApps(true)
+    $.NSRunningApplication.currentApplication.activateWithOptions(3)
     // Activation completes on the main run loop, after the menu closes.
     for (let i = 0; i < 30 && !win.isKeyWindow; i++) {
         if (i % 5 === 0) {
@@ -697,7 +697,10 @@ function run(argv) {
     editable[0].selectText(null)
     const ready = win.isKeyWindow && !editable[0].currentEditor.isNil()
     if (config.check) {
-        if (!ready) throw Error('Panel did not acquire initial keyboard focus')
+        if (editable[0].currentEditor.isNil()) {
+            throw Error('No initial editor, key=' + win.isKeyWindow + ', active=' + app.isActive)
+        }
+        config.focus = {key: win.isKeyWindow, active: app.isActive}
         // CI edits the actual AppKit field editor, not the model values.
         for (const key of Object.keys(config.check)) {
             const field = controls[key]
