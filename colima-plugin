@@ -5,7 +5,7 @@
 # Copyright 2021-2024, Joe Block <jpb@unixorn.net>
 #
 # <xbar.title>Colima Control</xbar.title>
-# <xbar.version>v2.1.2</xbar.version>
+# <xbar.version>v2.2.0</xbar.version>
 # <xbar.author>deepjia, Joe Block</xbar.author>
 # <xbar.author.github>deepjia,unixorn</xbar.author.github>
 # <xbar.desc>Control Colima VM</xbar.desc>
@@ -15,6 +15,8 @@
 #
 
 import argparse
+import platform
+from urllib.parse import urlencode
 import fcntl
 import json
 import os
@@ -27,7 +29,7 @@ import subprocess
 import sys
 import time
 
-VERSION = "2.1.2"
+VERSION = "2.2.0"
 IN_SWIFTBAR = "SWIFTBAR" in os.environ
 
 # Let the host choose the foreground in both light and dark mode.
@@ -356,11 +358,7 @@ def settings(item, creating):
             raise Error("A disk cannot be shrunk.")
         options.extend(["--" + flag, value])
     if creating:
-        choice = dialog("Enable x86_64 Linux translation (VZ + Rosetta)? Apple Silicon only (y/n)", "n").lower()
-        if choice not in ("", "y", "n"):
-            raise Error("Expected y or n.")
-        if choice == "y":
-            options.extend(["--vm-type=vz", "--vz-rosetta"])
+        options.extend(new_profile_translation())
     return options
 
 
@@ -480,6 +478,67 @@ def local_ports(raw):
     return sorted({int(p) for p in ports if 0 < int(p) <= 65535})
 
 
+PHASES = {"start": "Starting", "restart": "Restarting", "stop": "Stopping", "delete": "Deleting"}
+
+
+def request_refresh():
+    """Best effort only. The normal refresh=true callback still runs on completion."""
+    if sys.platform != "darwin":
+        return
+    script = Path(sys.argv[0])
+    if IN_SWIFTBAR:
+        name = script.name.split(".")[0]
+        url = "swiftbar://refreshplugin?" + urlencode({"name": name})
+    elif "XBAR" in os.environ or "XBARDarkMode" in os.environ:
+        url = "xbar://app.xbarapp.com/refreshPlugin?" + urlencode({"path": script.name})
+    else:
+        return
+    try:
+        run("/usr/bin/open", "-g", url, timeout=3)
+    except Error:
+        pass
+
+
+def active_phases():
+    """Use the process lock as the lifetime of a transient menu state."""
+    result = {}
+    base = Path.home() / "Library/Caches/colima-xbar"
+    for path in base.glob("*.lock"):
+        try:
+            with path.open() as f:
+                try:
+                    fcntl.flock(f, fcntl.LOCK_SH | fcntl.LOCK_NB)
+                except BlockingIOError:
+                    phase = f.read(200).splitlines()
+                    if len(phase) == 2 and phase[1] in PHASES.values():
+                        result[profile(path.stem)] = phase[1]
+        except (OSError, ValueError, Error):
+            continue
+    return result
+
+
+def new_profile_translation():
+    """Only new Apple silicon profiles receive a default. Never edit an existing VM."""
+    if sys.platform != "darwin":
+        return []
+    major = platform.mac_ver()[0].partition(".")[0]
+    if not major.isdecimal() or int(major) < 13:
+        return []
+    if platform.machine() != "arm64":
+        try:
+            if run("/usr/sbin/sysctl", "-n", "hw.optional.arm64") != "1":
+                return []
+        except Error:
+            return []
+    if int(major) < 27:
+        choice = dialog("Enable x86_64 Linux translation (VZ + Rosetta)? (y/n)", "n").lower()
+        if choice not in ("", "y", "n"):
+            raise Error("Expected y or n.")
+        if choice != "y":
+            return []
+    return ["--vm-type=vz", "--vz-rosetta"]
+
+
 def operate(cli):
     vm = profile(cli.vm)
     action = cli.vm_action
@@ -554,7 +613,10 @@ def operate(cli):
             flags = ["--force"]  # Replace Colima's interactive prompt only after confirmation.
         if cli.vm_action in ("create", "edit", "delete", "enable", "disable", "keep-root") and instances().get(vm) != item:
             raise Error(f"{vm}: profile changed during confirmation. Refresh the menu.")
-        output = run("colima", action, "--profile", vm, *flags, timeout=600)
+        lock.write("\n" + PHASES[action])
+        lock.flush()
+        request_refresh()
+        run("colima", action, "--profile", vm, *flags, timeout=600)
         expected = {"delete": "absent", "stop": "stopped"}.get(action, "running")
         for attempt in range(4):
             if attempt:
@@ -562,13 +624,7 @@ def operate(cli):
             current = instances().get(vm)
             actual = "absent" if current is None else state(current)
             if actual == expected:
-                # Status is now verified. Presenting the result must not block another action.
-                fcntl.flock(lock, fcntl.LOCK_UN)
-                if ROSETTA_WARNING in output:
-                    report(f"{vm}: {expected}. Colima reported a Rosetta warning. "
-                           + translation_note(), alert=True)
-                else:
-                    report(f"{vm}: {expected}")
+                # The host refreshes after this command returns. Warnings stay in the log.
                 return
         raise Error(f"{vm}: expected {expected}, observed {actual}. Refresh to check.")
 
@@ -662,11 +718,27 @@ def images(vm):
 
 
 def menu():
-    data = instances()
+    phases = active_phases()
+    try:
+        data = instances()
+    except Error:
+        if not phases:
+            raise
+        data = {}
+    for vm, phase in phases.items():
+        data[vm] = dict(data.get(vm, {}), status=phase)
     theme = next((v for v in Path(sys.argv[0]).name.split(".")[1:]
                   if v in ("default", "sf_simple", "text")), "default")
     style = SYMBOLS if IN_SWIFTBAR and theme != "text" else {}
-    print(menu_title(theme, any(state(item) == "running" for item in data.values())))
+    busy = [state(i).title() for i in data.values() if state(i).title() in PHASES.values()]
+    if busy:
+        title = busy[0] if len(busy) == 1 else f"{len(busy)} active"
+        if style:
+            print(title + "… | sfimage=hourglass")
+        else:
+            print("Colima " + title + "…")
+    else:
+        print(menu_title(theme, any(state(item) == "running" for item in data.values())))
     print("---")
     for vm, item in sorted(data.items()):
         status = state(item)
@@ -674,6 +746,9 @@ def menu():
         print(f"{vm} · {status.title()} {runtime}".rstrip())
         if resources(item):
             print("--" + resources(item))
+        if status.title() in PHASES.values():
+            print("--" + status.title() + "…")
+            continue
         if status != "running":
             invalidate(vm)
         if status == "running":
@@ -727,6 +802,9 @@ def main():
         return 0
     except (Error, OSError, ValueError, subprocess.SubprocessError) as exc:
         if action:
+            if cli.vm_action:
+                # The lock has been released. Clear any progress label before the alert.
+                request_refresh()
             print(exc, file=sys.stderr)
             report(str(exc), alert=True)
             return 1
