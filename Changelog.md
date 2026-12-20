@@ -1,3 +1,8 @@
+# Colima Control 2.1.2
+
+- Show the underlying VM error and offer a confirmed root disk size correction for matching Lima shrink failures.
+- Identify concurrent actions by operation, PID and start time. Release the VM lock before presenting startup results.
+
 # Colima Control 2.1.1
 
 - Use monochrome outline and filled menu icons. Stopped profiles no longer look like errors.

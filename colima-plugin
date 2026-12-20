@@ -5,7 +5,7 @@
 # Copyright 2021-2024, Joe Block <jpb@unixorn.net>
 #
 # <xbar.title>Colima Control</xbar.title>
-# <xbar.version>v2.1.1</xbar.version>
+# <xbar.version>v2.1.2</xbar.version>
 # <xbar.author>deepjia, Joe Block</xbar.author>
 # <xbar.author.github>deepjia,unixorn</xbar.author.github>
 # <xbar.desc>Control Colima VM</xbar.desc>
@@ -27,7 +27,7 @@ import subprocess
 import sys
 import time
 
-VERSION = "2.1.1"
+VERSION = "2.1.2"
 IN_SWIFTBAR = "SWIFTBAR" in os.environ
 
 # Let the host choose the foreground in both light and dark mode.
@@ -143,13 +143,56 @@ def save_log(vm, args, output, outcome):
         return f"Cannot save log: {exc}"
 
 
+def shrink_sizes(vm, output):
+    """Accept only a single unambiguous Lima resize on the matching instance."""
+    if "disk shrinking is not supported" not in output:
+        return None
+    pattern = (r"Resize instance " + re.escape(context(vm))
+               + r"'s disk from ([1-9][0-9]{0,5})GiB to ([1-9][0-9]{0,5})GiB\b")
+    matches = set(re.findall(pattern, output))
+    if len(matches) == 1:
+        old, new = map(int, matches.pop())
+        if old > new:
+            return old, new
+    return None
+
+
+def recent_shrink(vm):
+    try:
+        with log_path(vm).open("rb") as f:
+            f.seek(max(0, os.fstat(f.fileno()).st_size - 32768))
+            return shrink_sizes(vm, f.read().decode(errors="replace"))
+    except OSError:
+        return None
+
+
+def root_options(vm):
+    sizes = recent_shrink(vm)
+    if not sizes:
+        raise Error("No matching shrink error in the latest log. Try verbose startup first.")
+    old, new = sizes
+    dialog(f"{vm}: Lima refused to shrink the root disk from {old} to {new} GiB.\n"
+           f"Start with --root-disk {old} to keep its existing size? "
+           "Colima may persist this setting. The data disk setting is unchanged.")
+    if recent_shrink(vm) != sizes:
+        raise Error("Startup log changed. Review the latest log first.")
+    return ["--root-disk", str(old), "--very-verbose"]
+
+
 def startup_error(vm, outcome, output, location):
     lines = [line.strip() for line in output.splitlines() if line.strip()]
     fatal = [line for line in lines if re.search(r"level=(fatal|error)\b", line)]
     other = [line for line in lines if "rosetta" not in line.lower()]
-    reason = (fatal or other or ["See log for details."])[-1]
+    specific = [line for line in fatal if "error starting vm: error at" not in line]
+    reason = (specific or fatal or other or ["See log for details."])[-1]
     parts = [f"{vm}: Colima {outcome}", reason[-600:]]
-    if ROSETTA_WARNING in output:
+    sizes = shrink_sizes(vm, output)
+    if sizes:
+        old, new = sizes
+        parts.append(f"Lima cannot shrink the root disk from {old} to {new} GiB. "
+                     f"Use Diagnostics → Keep {old} GiB root disk and start, "
+                     f"or run colima start --profile {vm} --root-disk {old}.")
+    elif ROSETTA_WARNING in output:
         parts.append("Separate Rosetta warning. " + translation_note())
     if lima_path(vm).is_file():
         parts.append("See Diagnostics → Lima host log for the VM error.")
@@ -209,6 +252,10 @@ def diagnostic_menu(vm, stopped):
     print("--Diagnostics")
     button("Check Linux x86_64 translation…", 2, vm, "--diagnostic", "probe")
     if stopped:
+        sizes = recent_shrink(vm)
+        if sizes:
+            button(f"Keep {sizes[0]} GiB root disk and start…", 2, vm,
+                   "--vm-action", "keep-root")
         button("Start with verbose logging", 2, vm, "--vm-action", "verbose")
         button("Enable VZ translation and start…", 2, vm, "--vm-action", "enable")
         button("Disable VZ translation and start…", 2, vm, "--vm-action", "disable")
@@ -298,7 +345,7 @@ def settings(item, creating):
                             ("disk", "disk", 2**30)):
         old = item.get(key)
         current = f"{old/unit:g}" if isinstance(old, (int, float)) else "default"
-        label = flag.upper() if unit == 1 else flag.title() + " (GiB)"
+        label = {"cpu": "CPU", "memory": "Memory (GiB)", "disk": "Data disk (GiB)"}[flag]
         value = dialog(f"{label} · current: {current}. Leave blank to keep.", "")
         if not value or value == current:
             continue
@@ -439,18 +486,26 @@ def operate(cli):
     if cli.diagnostic:
         return diagnostics(vm, cli.diagnostic)
     modes = {"verbose", "enable", "disable"}
-    if action in modes:
+    if action in modes or action == "keep-root":
         action = "start"
     if action == "create":
         vm = profile(dialog("New profile name", vm))
     # One advisory lock per user/profile, automatically released on exit.
     base = Path.home() / "Library/Caches/colima-xbar"
     base.mkdir(mode=0o700, parents=True, exist_ok=True)
-    with (base / (vm + ".lock")).open("a") as lock:
+    with (base / (vm + ".lock")).open("a+") as lock:
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
-            raise Error(f"{vm}: another action is already in progress.")
+            lock.seek(0)
+            owner = clean(lock.read(120)) or "another plugin action"
+            raise Error(f"{vm}: {owner} is still active. Check for an open dialog "
+                        "or wait for completion. The lock releases when the action exits.")
+        lock.seek(0)
+        lock.truncate()
+        label = cli.vm_action or cli.tool or cli.container_action or cli.image_action or "pull"
+        lock.write(f"{label} (PID {os.getpid()}, since {time.strftime('%H:%M:%S')})")
+        lock.flush()
         item = instances().get(vm)
         if action == "create":
             if item is not None:
@@ -479,7 +534,7 @@ def operate(cli):
             output = run("colima", "ssh", "--profile", vm, "--", *command, timeout=120)
             report(output or "Command completed", alert=True)
             return
-        flags = []
+        flags = root_options(vm) if cli.vm_action == "keep-root" else []
         if cli.vm_action in modes:
             flags.append("--very-verbose")
             if cli.vm_action != "verbose":
@@ -497,7 +552,7 @@ def operate(cli):
         elif action == "delete":
             dialog(f"Delete stopped profile {vm}? Settings and local data may be lost.")
             flags = ["--force"]  # Replace Colima's interactive prompt only after confirmation.
-        if cli.vm_action in ("create", "edit", "delete", "enable", "disable") and instances().get(vm) != item:
+        if cli.vm_action in ("create", "edit", "delete", "enable", "disable", "keep-root") and instances().get(vm) != item:
             raise Error(f"{vm}: profile changed during confirmation. Refresh the menu.")
         output = run("colima", action, "--profile", vm, *flags, timeout=600)
         expected = {"delete": "absent", "stop": "stopped"}.get(action, "running")
@@ -507,6 +562,8 @@ def operate(cli):
             current = instances().get(vm)
             actual = "absent" if current is None else state(current)
             if actual == expected:
+                # Status is now verified. Presenting the result must not block another action.
+                fcntl.flock(lock, fcntl.LOCK_UN)
                 if ROSETTA_WARNING in output:
                     report(f"{vm}: {expected}. Colima reported a Rosetta warning. "
                            + translation_note(), alert=True)
@@ -551,7 +608,7 @@ def button(label, depth, vm, *args, icon=""):
 def resources(item):
     parts = []
     for key, title, scale in (("cpus", "CPU", 1), ("memory", "GiB RAM", 2**30),
-                              ("disk", "GiB disk", 2**30)):
+                              ("disk", "GiB data disk", 2**30)):
         value = item.get(key)
         if isinstance(value, (int, float)):
             parts.append(f"{value/scale:g} {title}")
@@ -652,7 +709,7 @@ def main():
     parser.add_argument("--target")
     actions = parser.add_mutually_exclusive_group()
     actions.add_argument("--diagnostic", choices=("probe", "latest", "previous", "lima-log", "folder"))
-    actions.add_argument("--vm-action", choices=("verbose", "enable", "disable", "start", "stop", "restart", "create",
+    actions.add_argument("--vm-action", choices=("keep-root", "verbose", "enable", "disable", "start", "stop", "restart", "create",
                                                "edit", "delete", "ssh", "lima"))
     actions.add_argument("--tool", choices=("ssh", "refresh", "disk", "prune", "logs", "shell",
                                              "browser", "inspect", "image-info", "copy"))

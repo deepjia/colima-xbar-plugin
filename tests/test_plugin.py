@@ -378,6 +378,58 @@ class TestPlugin(unittest.TestCase):
             "/usr/bin/open", "-t", str(plugin.log_path("work"))
         )
 
+    def test_shrink_recovery(self):
+        plugin.save_log("work", ["colima", "start"], SHRINK, "exited 1")
+        stopped = json.dumps(STOP)
+        self.run_cmd.side_effect = [stopped, stopped, stopped, "", json.dumps(UP)]
+        line = next(s for s in self.invoke().splitlines() if "Keep 150 GiB" in s)
+        self.click(line)
+        self.ask.assert_called_once()
+        args = self.run_cmd.call_args_list[-2].args
+        self.assertIn("--root-disk", args)
+        self.assertEqual(args[args.index("--root-disk") + 1], "150")
+        self.assertNotIn("--disk", args)
+        self.assertNotIn("delete", args)
+
+    def test_recovery_cancel(self):
+        plugin.save_log("work", ["colima", "start"], SHRINK, "exited 1")
+        self.run_cmd.return_value = json.dumps(STOP)
+        self.ask.side_effect = plugin.Cancelled()
+        self.vm("keep-root")
+        self.assertEqual(self.run_cmd.call_args_list, [LIST])
+
+    def test_detect_real_failure(self):
+        error = plugin.startup_error("work", "exited 1", SHRINK, "log")
+        self.assertIn("disk shrinking is not supported", str(error))
+        self.assertNotIn("Rosetta", str(error))
+        self.assertIn("--root-disk 150", str(error))
+
+    def test_reject_mismatched_instance_or_growth(self):
+        self.assertIsNone(plugin.shrink_sizes("default", SHRINK))
+        self.assertIsNone(plugin.shrink_sizes("work", SHRINK.replace("150", "10")))
+        ambiguous = SHRINK + SHRINK.replace("150", "80")
+        self.assertIsNone(plugin.shrink_sizes("work", ambiguous))
+
+    def test_success_dialog_releases_lock(self):
+        def check_unlocked(*args, **kwargs):
+            path = self.home / "Library/Caches/colima-xbar/work.lock"
+            with path.open() as handle:
+                fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                self.assertIn("start (PID", handle.read())
+
+        self.report.side_effect = check_unlocked
+        self.run_cmd.side_effect = [json.dumps(STOP), "", json.dumps(UP)]
+        self.vm("start")
+        self.report.assert_called_once()
+
+
+SHRINK = (
+    "level=warning Unable to enable Rosetta\n"
+    "Resize instance colima-work's disk from 150GiB to 20GiB\n"
+    "level=fatal disk shrinking is not supported\n"
+    "level=fatal error starting vm: error at 'starting': exit status 1\n"
+)
+
 
 class TestLogCapture(unittest.TestCase):
     def setUp(self):
