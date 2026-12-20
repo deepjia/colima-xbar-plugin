@@ -15,7 +15,7 @@ from unittest.mock import patch, call
 from urllib.parse import urlsplit
 
 loader = SourceFileLoader(
-    "colima", str(Path(__file__).resolve().parents[1] / "colima-plugin.30s.py")
+    "colima", str(Path(__file__).resolve().parents[1] / "container-control.30s.py")
 )
 spec = spec_from_loader(loader.name, loader)
 if spec is None:
@@ -38,11 +38,14 @@ class TestPlugin(unittest.TestCase):
         )
         self.mock(patch.object(plugin, "CHINESE", False))
         self.mock(patch.object(plugin, "LANGUAGE", "auto"))
-        self.script = str(self.home / "Application Support/colima-plugin.30s.py")
+        self.script = str(self.home / "Application Support/container-control.30s.py")
         self.mock(
             patch.dict(
                 os.environ, HOME=temp.name, COLIMA_XBAR_DOCKER="1", COLIMA_HOME=""
             )
+        )
+        self.installed = self.mock(
+            patch.object(plugin, "installed", side_effect=lambda exe: exe == "colima")
         )
         self.run_cmd = self.mock(patch.object(plugin, "run"))
         self.report = self.mock(patch.object(plugin, "report"))
@@ -313,12 +316,162 @@ class TestPlugin(unittest.TestCase):
             self.vm("start", code=1)
             self.run_cmd.assert_not_called()
 
+    def test_no_runtime(self):
+        self.installed.side_effect = lambda _: False
+        menu = self.invoke()
+        self.assertIn("Install Apple Container or Colima", menu)
+        self.run_cmd.assert_not_called()
+
+    def test_apple_only_offline_and_start(self):
+        self.installed.side_effect = lambda exe: exe == "container"
+        self.run_cmd.side_effect = [
+            '{"status":"unregistered"}',
+            "",
+            '{"status":"running"}',
+        ]
+        menu = self.invoke()
+        self.assertNotIn("Colima", menu)
+        self.run_cmd.assert_called_once_with(*plugin.APPLE_STATUS, timeout=12)
+        self.click(next(x for x in menu.splitlines() if x.startswith("Start Apple")))
+        self.assertEqual(
+            self.run_cmd.call_args_list[1],
+            call(
+                "container", "system", "start", "--enable-kernel-install", timeout=600
+            ),
+        )
+
+    def test_apple_nested_json_and_action_routing(self):
+        self.installed.side_effect = lambda exe: exe == "container"
+        self.invoke("--language", "zh-Hans")
+        items = [
+            dict(
+                id="web",
+                configuration=dict(image=dict(reference="nginx:latest")),
+                status=dict(state="running"),
+            ),
+            dict(configuration=dict(id="db"), status="stopped"),
+        ]
+        active = '{"status":"running"}'
+        self.run_cmd.side_effect = [
+            active,
+            json.dumps(items),
+            "nginx:latest",
+            active,
+            "",
+            active,
+            "",
+        ]
+        lines = self.invoke().splitlines()
+        self.assertIn("Apple Container · 运行中", lines)
+        self.assertIn("----web · 运行中", lines)
+        self.assertIn("----db · 已停止", lines)
+        self.assertIn("----nginx:latest", lines)
+        self.click(next(x for x in lines if x.startswith("------停止 |")))
+        self.run_cmd.assert_called_with("container", "stop", "web", timeout=180)
+        self.click(next(x for x in lines if x.startswith("------启动 |")))
+        self.run_cmd.assert_called_with("container", "start", "db", timeout=180)
+        self.assertTrue(
+            all(c.args[0] == "container" for c in self.run_cmd.call_args_list)
+        )
+
+    def test_apple_run_and_ports(self):
+        self.installed.side_effect = lambda exe: exe == "container"
+        active = '{"status":"running"}'
+        self.run_cmd.side_effect = [active, "[]", "nginx:latest", active, ""]
+        menu = self.invoke()
+        self.ask.side_effect = ["8080:99999", "8080:80"]
+        self.click(next(x for x in menu.splitlines() if "Run detached" in x))
+        host = socket.inet_ntoa(socket.INADDR_LOOPBACK.to_bytes(4, "big"))
+        self.run_cmd.assert_called_with(
+            "container",
+            "run",
+            "--detach",
+            "--publish",
+            f"{host}:8080:80",
+            "nginx:latest",
+            timeout=600,
+        )
+
+    def test_both_backends_are_independent(self):
+        self.installed.side_effect = lambda _: True
+        self.run_cmd.side_effect = [
+            plugin.Error("bad | bash=invalid"),
+            json.dumps(STOP),
+        ]
+        menu = self.invoke()
+        self.assertIn("Start work |", menu)
+        self.assertNotIn("| bash=invalid", menu)
+        self.run_cmd.side_effect = [
+            '{"status":"running"}',
+            plugin.Error("broken"),
+            "[]",
+            "redis:7",
+        ]
+        menu = self.invoke()
+        self.assertIn("----redis:7", menu)
+        self.assertIn("Colima · broken", menu)
+
+    def test_apple_confirm_and_cancel(self):
+        self.run_cmd.return_value = '{"status":"running"}'
+        self.ask.side_effect = plugin.Cancelled()
+        for action in ("system-stop", "prune", "image-delete", "delete", "run"):
+            self.run_cmd.reset_mock()
+            self.invoke("--apple", action, "--target", "demo")
+            self.run_cmd.assert_called_once_with(*plugin.APPLE_STATUS, timeout=12)
+
+    def test_apple_prune_never_uses_all(self):
+        self.run_cmd.side_effect = ['{"status":"running"}', "done"]
+        self.invoke("--apple", "prune")
+        self.ask.assert_called_once()
+        self.run_cmd.assert_called_with("container", "image", "prune", timeout=180)
+
+    def test_apple_reject_bad_ref_and_stale_menu(self):
+        self.run_cmd.side_effect = ['{"status":"running"}', '{"status":"not running"}']
+        self.invoke("--apple", "image-delete", "--target=--all", code=1)
+        self.invoke("--apple", "start", "--target", "web", code=1)
+        self.assertEqual(self.run_cmd.call_count, 2)
+        self.ask.assert_not_called()
+
+    def test_apple_stop_system(self):
+        self.run_cmd.side_effect = [
+            '{"status":"running"}',
+            "",
+            '{"status":"unregistered"}',
+        ]
+        self.invoke("--apple", "system-stop")
+        self.ask.assert_called_once()
+        self.assertEqual(
+            self.run_cmd.call_args_list[1],
+            call("container", "system", "stop", timeout=180),
+        )
+
+    def test_apple_pull_progress_clears_on_failure(self):
+        self.installed.side_effect = lambda exe: exe == "container"
+        self.run_cmd.side_effect = plugin.Error("pull failed")
+
+        def refresh():
+            self.assertIn("Apple Container · Pulling…", self.invoke())
+            self.run_cmd.assert_not_called()
+
+        with patch.object(plugin, "request_refresh", side_effect=refresh):
+            with self.assertRaises(plugin.Error):
+                plugin.apple_change("Pulling", "image", "pull", "demo")
+        self.assertEqual(plugin.apple_phase(), "")
+
+    def test_apple_terminal(self):
+        self.run_cmd.return_value = '{"status":"running"}'
+        with patch.object(plugin, "terminal") as term:
+            self.invoke("--apple", "logs", "--target", "demo")
+            term.assert_called_once_with(
+                "container", "logs", "--follow", "-n", "150", "demo"
+            )
+
     def test_themes(self):
         self.run_cmd.return_value = json.dumps([dict(UP, runtime="containerd")])
         with patch.object(plugin, "IN_SWIFTBAR", False):
             for theme in ("default", "sf_simple", "text"):
                 self.script = f"colima-plugin.{theme}.30s.py"
-                expected = "Colima ●" if theme == "text" else "⬢"
+                expected = "Containers ●" if theme == "text" else "⬢"
                 self.assertEqual(self.invoke().splitlines()[0], expected)
         self.assertEqual(self.run_cmd.call_args_list, [LIST] * 3)
 
@@ -457,8 +610,8 @@ class TestPlugin(unittest.TestCase):
         self.run_cmd.return_value = ""
         with patch.object(plugin, "IN_SWIFTBAR", False):
             self.assertEqual(self.invoke().splitlines()[0], "⬡")
-            self.script = "colima-plugin.30s.text.py"
-            self.assertEqual(self.invoke().splitlines()[0], "Colima ○")
+            self.script = "container-control.30s.text.py"
+            self.assertEqual(self.invoke().splitlines()[0], "Containers ○")
 
     def test_logs_scoped(self):
         self.run_cmd.return_value = json.dumps(UP)
@@ -704,6 +857,15 @@ class TestLogCapture(unittest.TestCase):
         self.addCleanup(env.stop)
         env.start()
         self.args = ("colima", "start", "--profile", "work")
+
+    def test_apple_status_nonzero_exit(self):
+        with patch.object(plugin.subprocess, "run") as proc:
+            proc.return_value.returncode = 1
+            proc.return_value.stdout = '{"status":"unregistered"}'
+            self.assertFalse(plugin.apple_running())
+            proc.return_value.stdout = "not valid JSON"
+            with self.assertRaises(plugin.Error):
+                plugin.apple_running()
 
     def test_full_output_and_failure_summary(self):
         output = (
