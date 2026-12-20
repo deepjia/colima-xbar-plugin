@@ -5,7 +5,7 @@
 # Copyright 2021-2024, Joe Block <jpb@unixorn.net>
 #
 # <xbar.title>Colima Control</xbar.title>
-# <xbar.version>v2.4.0</xbar.version>
+# <xbar.version>v2.4.1</xbar.version>
 # <xbar.author>deepjia, Joe Block</xbar.author>
 # <xbar.author.github>deepjia,unixorn</xbar.author.github>
 # <xbar.desc>Control Colima VM</xbar.desc>
@@ -32,7 +32,7 @@ import subprocess  # nosec B404
 import sys
 import time
 
-VERSION = "2.4.0"
+VERSION = "2.4.1"
 IN_SWIFTBAR = "SWIFTBAR" in os.environ
 
 # Let the host choose the foreground in both light and dark mode.
@@ -173,8 +173,19 @@ def localized(text):
     return LABELS.get(text, text) if CHINESE else text
 
 
+def group(label, has_children=True):
+    # SwiftBar #515 clears the action of reused native submenu parents.
+    # Inline folds use a separate click handler, including after a refresh.
+    version = os.getenv("SWIFTBAR_VERSION", "").strip()
+    affected = re.match(r"^v?2\.1\.[01](?!\d)", version)
+    force_fold = "fold" in Path(sys.argv[0]).name.split(".")[1:]
+    if IN_SWIFTBAR and has_children and (affected or force_fold):
+        label += " | fold=true"
+    print(label)
+
+
 def language_menu():
-    print(choose("Language / 简体中文", "语言 / Language"))
+    group(choose("Language / 简体中文", "语言 / Language"))
     for code, title in zip(
         LANGUAGES, (choose("System default", "跟随系统"), "简体中文", "English")
     ):
@@ -463,7 +474,7 @@ def diagnostics(vm, action):
 
 
 def diagnostic_menu(vm, stopped):
-    print(choose("--Diagnostics", "--诊断"))
+    group(choose("--Diagnostics", "--诊断"))
     button("Check Linux x86_64 translation…", 2, vm, "--diagnostic", "probe")
     if stopped:
         sizes = recent_shrink(vm)
@@ -1213,11 +1224,12 @@ def containers(vm):
         docker(vm, "container", "ls", "-a", "--no-trunc", "--format", "{{json .}}")
     )
     count = sum(str(i.get("State")).lower() == "running" for i in items)
-    print(
+    group(
         choose(
             f"--Containers ({count}/{len(items)} running)",
             f"--容器（{count}/{len(items)} 运行中）",
-        )
+        ),
+        has_children=bool(items),
     )
     choices = {
         "running": ("stop", "restart", "pause", "kill"),
@@ -1233,7 +1245,10 @@ def containers(vm):
         ports = local_ports(str(row.get("Ports") or ""))
         hint = " ".join(f":{port}" for port in ports[:3])
         status_text = choose(clean(status), localized(clean(status).title()))
-        print(f"----{clean(row.get('Names') or cid)} · {status_text} {hint}")
+        group(
+            f"----{clean(row.get('Names') or cid)} · {status_text} {hint}".rstrip(),
+            has_children=bool(valid_target(cid)),
+        )
         if valid_target(cid):
             if row.get("Image"):
                 print(choose("------Image · ", "------镜像 · ") + clean(row["Image"]))
@@ -1260,7 +1275,7 @@ def containers(vm):
 
 def images(vm):
     items = image_inventory(vm)
-    print(choose(f"--Images ({len(items)})", f"--镜像（{len(items)}）"))
+    group(choose(f"--Images ({len(items)})", f"--镜像（{len(items)}）"))
     button("Pull new image…", 2, vm, "--pull-new-image")
     button("Reload images", 2, vm, "--tool", "refresh")
     for row in items:
@@ -1270,7 +1285,7 @@ def images(vm):
         if not valid_target(ref):
             continue
         size = clean(row.get("Size") or "")
-        print(f"----{clean(ref)}  {size}")
+        group(f"----{clean(ref)}  {size}")
         button("Copy reference", 3, vm, "--tool", "copy", "--target", ref)
         button("Inspect", 3, vm, "--tool", "image-info", "--target", ref)
         if tagged:
@@ -1321,9 +1336,9 @@ def menu():
         if status == "stopped":
             caption = choose(f"Start {vm}", f"启动 {vm}")
             button(caption, 0, vm, "--vm-action", "start", icon=style.get("start", ""))
-            print(choose(f"{vm} · Settings and diagnostics", f"{vm} · 设置与诊断"))
+            group(choose(f"{vm} · Settings and diagnostics", f"{vm} · 设置与诊断"))
         else:
-            print(f"{vm} · {localized(status.title())} {runtime}".rstrip())
+            group(f"{vm} · {localized(status.title())} {runtime}".rstrip())
         if resources(item):
             print("--" + resources(item))
         if status.title() in PHASES.values():

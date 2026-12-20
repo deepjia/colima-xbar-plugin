@@ -46,6 +46,7 @@ SwiftBar uses a monochrome cube by default. Older `sf_simple` filenames still wo
 
 ## Troubleshooting
 
+- **Grey submenu after a refresh** — Quit and reopen SwiftBar once. For [SwiftBar #515](https://github.com/swiftbar/SwiftBar/issues/515), versions 2.1.0 and 2.1.1 use inline groups. Click to expand them. To force this mode on other SwiftBar versions, rename the file to `colima-plugin.30s.fold.py`.
 - **Startup failed** — Open **Settings and diagnostics → Diagnostics → Start with verbose logging**. Check the latest Colima log and Lima host log. Logs are in `~/Library/Logs/ColimaControl/`. Redact sensitive details before sharing.
 - **Rosetta warning** — New Apple silicon profiles on macOS 27+ default to VZ with Linux x86_64 translation. Existing profiles retain their settings. A host capability check cannot confirm guest activation.
 - **Docker missing** — Check `docker context ls`. The plugin uses `colima` for default and `colima-NAME` for other profiles. Set `COLIMA_XBAR_DOCKER=0` to skip Docker polling.
