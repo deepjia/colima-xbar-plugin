@@ -156,9 +156,12 @@ class TestPlugin(unittest.TestCase):
         )
 
     def test_create(self):
-        self.ask.side_effect = ["work", "", "", "", "y", ""]
+        self.ask.side_effect = ["work", "", "", "", ""]
         self.run_cmd.side_effect = ["", "", "", json.dumps(UP)]
-        self.vm("create")
+        flags = ["--vm-type=vz", "--vz-rosetta"]
+        with patch.object(plugin, "new_profile_translation", return_value=flags):
+            self.vm("create")
+        self.assertEqual(self.ask.call_count, 5)
         self.assertIn("--vz-rosetta", self.run_cmd.call_args_list[2].args)
 
     def test_failure(self):
@@ -362,14 +365,80 @@ class TestPlugin(unittest.TestCase):
             self.run_cmd.side_effect = plugin.Error("No toolchain")
             self.assertIn("unknown", plugin.translation_status())
 
-    def test_success_with_warning(self):
+    def test_success_with_warning_is_quiet(self):
         warning = "Unable to enable Rosetta: Rosetta2 is not installed"
         self.run_cmd.side_effect = [json.dumps(STOP), warning, json.dumps(UP)]
-        with patch.object(plugin, "translation_status", return_value="available"):
+        with patch.object(plugin, "translation_status") as probe:
             self.vm("start")
-        message = self.report.call_args.args[0]
-        self.assertIn("running", message)
-        self.assertIn("Rosetta warning", message)
+        self.report.assert_not_called()
+        probe.assert_not_called()
+
+    def test_progress_during_commands(self):
+        for action, before, after, phase in [
+            ("start", STOP, UP, "Starting"),
+            ("stop", UP, STOP, "Stopping"),
+            ("restart", UP, UP, "Restarting"),
+        ]:
+            self.run_cmd.side_effect = [json.dumps(before), "", json.dumps(after)]
+            with patch.object(plugin, "request_refresh") as refresh:
+                refresh.side_effect = lambda: self.assertEqual(
+                    plugin.active_phases(), {"work": phase}
+                )
+                self.vm(action)
+                refresh.assert_called_once()
+            self.assertEqual(plugin.active_phases(), {})
+        self.report.assert_not_called()
+
+    def test_busy_overrides_stale_stopped_state(self):
+        with patch.object(plugin, "active_phases", return_value={"work": "Starting"}):
+            self.run_cmd.return_value = json.dumps(STOP)
+            with patch.object(plugin, "IN_SWIFTBAR", True):
+                menu = self.invoke()
+            self.assertTrue(menu.startswith("Starting… | sfimage=hourglass"))
+            self.assertIn("work · Starting", menu)
+            self.assertNotIn("--vm-action start ", menu)
+            self.assertNotIn("--vm-action delete ", menu)
+            self.run_cmd.assert_called_once_with("colima", "list", "--json")
+
+    def test_progress_before_new_vm_is_listed(self):
+        with patch.object(plugin, "active_phases", return_value={"fresh": "Starting"}):
+            self.run_cmd.side_effect = plugin.Error("temporarily unavailable")
+            self.assertIn("fresh · Starting", self.invoke())
+
+    def test_swiftbar_refresh_by_name(self):
+        with patch.object(plugin, "IN_SWIFTBAR", True), patch.object(
+            sys, "platform", "darwin"
+        ), patch.object(sys, "argv", ["colima-plugin.sf_simple.10s"]):
+            plugin.request_refresh()
+        self.assertEqual(
+            self.run_cmd.call_args.args[-1],
+            "swiftbar://refreshplugin?name=colima-plugin",
+        )
+
+    def test_macos_27_default(self):
+        with patch.object(sys, "platform", "darwin"), patch.object(
+            plugin.platform, "machine", return_value="arm64"
+        ), patch.object(plugin.platform, "mac_ver", return_value=("27.0.1",)):
+            self.assertEqual(
+                plugin.new_profile_translation(), ["--vm-type=vz", "--vz-rosetta"]
+            )
+        self.ask.assert_not_called()
+
+    def test_intel_does_not_enable_vz_translation(self):
+        self.run_cmd.return_value = "0"
+        with patch.object(sys, "platform", "darwin"), patch.object(
+            plugin.platform, "machine", return_value="x86_64"
+        ), patch.object(plugin.platform, "mac_ver", return_value=("27.1",)):
+            self.assertEqual(plugin.new_profile_translation(), [])
+        self.ask.assert_not_called()
+
+    def test_older_macos_offers_choice(self):
+        with patch.object(sys, "platform", "darwin"), patch.object(
+            plugin.platform, "machine", return_value="arm64"
+        ), patch.object(plugin.platform, "mac_ver", return_value=("26.0",)):
+            self.ask.return_value = "n"
+            self.assertEqual(plugin.new_profile_translation(), [])
+        self.ask.assert_called_once()
 
     def test_view_log_without_profile(self):
         plugin.save_log("work", ["colima", "start"], "info", "ok")
@@ -410,16 +479,13 @@ class TestPlugin(unittest.TestCase):
         ambiguous = SHRINK + SHRINK.replace("150", "80")
         self.assertIsNone(plugin.shrink_sizes("work", ambiguous))
 
-    def test_success_dialog_releases_lock(self):
+    def test_failure_releases_lock_before_alert(self):
         def check_unlocked(*args, **kwargs):
-            path = self.home / "Library/Caches/colima-xbar/work.lock"
-            with path.open() as handle:
-                fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                self.assertIn("start (PID", handle.read())
+            self.assertEqual(plugin.active_phases(), {})
 
         self.report.side_effect = check_unlocked
-        self.run_cmd.side_effect = [json.dumps(STOP), "", json.dumps(UP)]
-        self.vm("start")
+        self.run_cmd.side_effect = [json.dumps(STOP), plugin.Error("failure")]
+        self.vm("start", code=1)
         self.report.assert_called_once()
 
 

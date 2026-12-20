@@ -1,3 +1,9 @@
+# Colima Control 2.2.0
+
+- Default new Apple silicon profiles to VZ translation on macOS 27 and later. Respect existing settings.
+- Keep successful VM actions quiet, including nonfatal Rosetta warnings.
+- Display live startup, restart, stop and delete states until the action lock is released.
+
 # Colima Control 2.1.2
 
 - Show the underlying VM error and offer a confirmed root disk size correction for matching Lima shrink failures.

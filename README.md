@@ -12,6 +12,10 @@ Use Python 3.9+, Colima with `list --json` and `--profile`, and xbar or SwiftBar
 
 SwiftBar uses a monochrome cube and xbar uses a hexagon. An outline means no profile is running. A filled icon means at least one profile is running. The text theme uses Colima ○ and Colima ●. For text or symbol themes, rename the file to `colima-plugin.30s.text.py` or `colima-plugin.30s.sf_simple.py`. Legacy theme-first names are recognized by the script. Keep the interval second for hosts that read that part. Change 30s to 1m to poll less often.
 
+## Progress and notifications
+
+While a lifecycle command runs, the plugin requests an immediate menu refresh. SwiftBar shows a monochrome hourglass with the current action. xbar uses text. The affected profile hides conflicting actions until completion. If the host blocks URL callbacks, the next scheduled refresh picks up the status. Successful VM commands update the menu silently. Failures still display an alert.
+
 ## Everyday use
 
 The menu never starts a VM on refresh. Leave SwiftBar or xbar running, select a stopped profile and click **Start** when needed. Use **Stop** when done. Quitting the menu host does not shut down existing VMs.
@@ -31,7 +35,7 @@ Cleanup checks the Docker context endpoint against the local Colima socket befor
 ## Controls
 
 - Running profiles offer Stop, Restart and Run command. Stopped profiles offer Start, Edit and start, and Delete. Transitional states are read-only. Start and stop use `colima start --profile NAME` and `colima stop --profile NAME`. Restart uses Colima's restart subcommand. Normal stops are graceful. Colima may activate a context on startup according to its configuration.
-- Editing a stopped VM applies only nonempty changes, then starts it. Creation offers Rosetta with VZ. For an existing stopped VZ profile use Diagnostics. Delete asks for confirmation before `colima delete --profile NAME --force`. It does not request `--data`. Back up important data first.
+- Editing a stopped VM applies only nonempty changes, then starts it. On Apple silicon with macOS 27 or newer, new profiles default to VZ with Linux x86_64 translation. On macOS 13–26 creation offers a choice. Starting an existing profile respects its saved options. For an existing stopped VZ profile use Diagnostics. Delete asks for confirmation before `colima delete --profile NAME --force`. It does not request `--data`. Back up important data first.
 - Run command uses `colima ssh --profile NAME -- PROGRAM ARG...`. Use quotes around arguments with spaces. No interactive terminal. Output is limited to 1800 characters.
 - Docker operations explicitly select the standard context `colima` for default and `colima-NAME` for others. Check `docker context ls` if a profile is missing its expected context. Custom contexts are not inferred. A Docker failure leaves VM controls available. Set `COLIMA_XBAR_DOCKER=0` in the plugin environment to skip all Docker polling.
 - Actions recheck profile state and use per-profile locks under `~/Library/Caches/colima-xbar/`. A second click cannot run concurrently in this plugin. External CLI actions do not use these locks. If an operation times out, verify `colima list --json` before retrying.
@@ -41,7 +45,7 @@ Cleanup checks the Docker context endpoint against the local Colima socket befor
 
 Choose **Profile → Diagnostics → Start with verbose logging** on a stopped profile. This uses `--very-verbose` and keeps the saved translation setting. A Rosetta warning can occur separately from a VM startup error. The failure dialog prioritizes fatal errors. Check **Latest Colima log** for combined standard output and standard error, then **Lima host log** for VM details if the file exists. **Show Colima Control logs** works even when a profile disappears.
 
-**Check Linux x86_64 translation** queries Apple Virtualization.framework through Swift. The check runs only on request, for an enable confirmation or after a Rosetta warning. Without a working Swift toolchain the result is unknown. It never installs Rosetta. On Apple silicon, macOS 27 includes translation for Linux VMs. Host availability alone cannot establish whether Colima enabled translation in the guest. See [Apple documentation](https://developer.apple.com/documentation/virtualization/running-intel-binaries-in-linux-vms) and [Colima issue 1069](https://github.com/abiosoft/colima/issues/1069).
+**Check Linux x86_64 translation** queries Apple Virtualization.framework through Swift. The check runs on request, during explicit enable confirmation or to diagnose a failed start with a Rosetta warning. Successful starts leave warnings in the log without a dialog. Without a working Swift toolchain the result is unknown. It never installs Rosetta. On Apple silicon, macOS 27 includes translation for Linux VMs. Host availability alone cannot establish whether Colima enabled translation in the guest. See [Apple documentation](https://developer.apple.com/documentation/virtualization/running-intel-binaries-in-linux-vms) and [Colima issue 1069](https://github.com/abiosoft/colima/issues/1069).
 
 To isolate a warning, **Disable VZ translation and start** requests `--vz-rosetta=false` after confirmation. **Enable VZ translation and start** requests `--vz-rosetta=true`. These are for existing Apple silicon VZ profiles. Colima may persist the setting. The plugin never retries with altered options by itself.
 
