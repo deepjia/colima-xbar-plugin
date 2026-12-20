@@ -37,17 +37,24 @@ jobs:
           if status not in {"unsupported", "not installed", "available"}:
               raise SystemExit("Native probe failed")
           PY
-      - name: Build native resource panels without displaying them
+      - name: Edit native resource fields with the AppKit field editor
         run: |
           python3 - <<'PY'
           import runpy
           form = runpy.run_path("colima-plugin.30s.py")["resource_form"]
           for option in (True, False, None):
+              edits = dict(cpu="4", memory="3.5", disk="100")
+              if option is not None:
+                  edits["name"] = "other"
               values = dict(name="demo", create=option is not None,
                             cpu="2", memory="2.5", disk="80",
-                            translation=option, check=True)
+                            translation=option, check=edits)
               for chinese in (True, False):
                   form.__globals__["CHINESE"] = chinese
+                  print(option, chinese, flush=True)
                   result = form(values)
-                  assert result == values, (result, values)
+                  focus = result.pop("focus")
+                  print(focus, flush=True)
+                  assert result.pop("stepwise", False) == (not focus["key"])
+                  assert result == {**values, **edits}, (result, values)
           PY

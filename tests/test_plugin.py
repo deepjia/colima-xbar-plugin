@@ -216,6 +216,40 @@ class TestPlugin(unittest.TestCase):
             call("colima", "start", "--profile", "work", "--cpu", "4", timeout=600),
         )
 
+    def test_stepwise_edit_from_menu(self):
+        stopped = json.dumps(dict(STOP, cpus=2, memory=2**30, disk=40 * 2**30))
+        self.run_cmd.side_effect = [stopped, stopped, stopped, "", json.dumps(UP)]
+        line = next(s for s in self.invoke().splitlines() if "Edit and start" in s)
+        self.ask.side_effect = ["4", "2.5", "40"]
+        with patch.object(
+            plugin, "resource_form", side_effect=lambda v: dict(v, stepwise=True)
+        ):
+            self.click(line)
+        self.assertEqual([c.args[1] for c in self.ask.call_args_list], ["2", "1", "40"])
+        self.assertEqual(
+            self.run_cmd.call_args_list[-2],
+            call(
+                "colima",
+                "start",
+                "--profile",
+                "work",
+                "--cpu",
+                "4",
+                "--memory",
+                "2.5",
+                timeout=600,
+            ),
+        )
+
+    def test_stepwise_cancel_never_starts(self):
+        self.run_cmd.return_value = json.dumps(STOP)
+        self.ask.side_effect = ["4", plugin.Cancelled()]
+        with patch.object(
+            plugin, "resource_form", side_effect=lambda v: dict(v, stepwise=True)
+        ):
+            self.vm("edit")
+        self.assertEqual(self.run_cmd.call_args_list, [LIST])
+
     def test_create(self):
         self.run_cmd.side_effect = ["", "", "", json.dumps(UP)]
         self.mock(patch.object(plugin, "translation_default", return_value=True))
