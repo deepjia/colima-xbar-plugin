@@ -12,6 +12,7 @@ from importlib.machinery import SourceFileLoader
 from importlib.util import spec_from_loader, module_from_spec
 from pathlib import Path
 from unittest.mock import patch, call
+from urllib.parse import urlsplit
 
 loader = SourceFileLoader(
     "colima", str(Path(__file__).resolve().parents[1] / "colima-plugin.30s.py")
@@ -344,6 +345,23 @@ class TestPlugin(unittest.TestCase):
         )
         self.assertEqual(plugin.local_ports(bindings), [8080, 9090])
         self.assertEqual(plugin.local_ports("10.0.0.5:2222->22/tcp"), [])
+
+    def test_browser_only_opens_local_ports(self):
+        args = ("--vm", "work", "--tool", "browser", "--target")
+        self.run_cmd.return_value = json.dumps(UP)
+        self.invoke(*args, "8080")
+        executable, address = self.run_cmd.call_args.args
+        self.assertEqual(executable, "/usr/bin/open")
+        url = urlsplit(address)
+        self.assertEqual(
+            socket.inet_aton(url.hostname or ""),
+            socket.INADDR_LOOPBACK.to_bytes(4, "big"),
+        )
+        self.assertEqual((url.scheme, url.port), ("http", 8080))
+        for invalid in ("0", "65536", "80@example.org"):
+            self.run_cmd.reset_mock()
+            self.invoke(*args, invalid, code=1)
+            self.assertEqual(self.run_cmd.call_args_list, [LIST])
 
     def test_cache_and_reload(self):
         self.run_cmd.side_effect = [json.dumps(UP), "", "[]", json.dumps(UP), ""]

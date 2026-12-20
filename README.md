@@ -6,7 +6,7 @@ Start Colima when you need Docker, inspect containers and images, then stop the 
 
 ## Installation
 
-Download [colima-plugin.30s.py](https://github.com/deepjia/colima-xbar-plugin/raw/refs/heads/main/colima-plugin.30s.py) and copy it to your plugin folder.
+Open [colima-plugin.30s.py](colima-plugin.30s.py), click **Download raw file**, and copy it to your plugin folder.
 
 | App | Where to put the file |
 | --- | --- |

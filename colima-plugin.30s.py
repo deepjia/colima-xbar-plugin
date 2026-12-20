@@ -16,7 +16,7 @@
 
 import argparse
 import platform
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urlunsplit
 import fcntl
 import json
 import os
@@ -889,7 +889,9 @@ def tools_action(vm, cli):
         if not port.isascii() or not port.isdigit() or not 0 < int(port) <= 65535:
             raise Error(choose("Invalid local TCP port.", "本地 TCP 端口无效。"))
         host = socket.inet_ntoa(socket.INADDR_LOOPBACK.to_bytes(4, "big"))
-        return run("/usr/bin/open", f"http://{host}:{int(port)}/")
+        # Only the numeric port varies. The service is on the local machine.
+        url = urlunsplit(("http", f"{host}:{int(port)}", "/", "", ""))
+        return run("/usr/bin/open", url)
     if not valid_target(cli.target):
         raise Error(choose("Invalid target.", "操作目标无效。"))
     if task == "copy":
@@ -1239,8 +1241,8 @@ def containers(vm):
                 for port in ports:
                     button(
                         choose(
-                            f"Open localhost:{port} (HTTP)",
-                            f"在浏览器中打开 localhost:{port}（HTTP）",
+                            f"Open local port {port} (HTTP)",
+                            f"打开本机端口 {port}（HTTP）",
                         ),
                         3,
                         vm,

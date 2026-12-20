@@ -6,7 +6,7 @@
 
 ## 安装
 
-下载 [colima-plugin.30s.py](https://github.com/deepjia/colima-xbar-plugin/raw/refs/heads/main/colima-plugin.30s.py)，直接放进对应的插件目录。
+打开 [colima-plugin.30s.py](colima-plugin.30s.py)，点 **Download raw file**，把下载的文件放进对应的插件目录。
 
 | 应用 | 插件目录 |
 | --- | --- |
