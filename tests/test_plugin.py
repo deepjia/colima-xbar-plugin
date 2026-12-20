@@ -12,9 +12,10 @@ from importlib.machinery import SourceFileLoader
 from importlib.util import spec_from_loader, module_from_spec
 from pathlib import Path
 from unittest.mock import patch, call
+from urllib.parse import urlsplit
 
 loader = SourceFileLoader(
-    "colima", str(Path(__file__).resolve().parents[1] / "colima-plugin")
+    "colima", str(Path(__file__).resolve().parents[1] / "colima-plugin.30s.py")
 )
 spec = spec_from_loader(loader.name, loader)
 if spec is None:
@@ -32,6 +33,11 @@ class TestPlugin(unittest.TestCase):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.home = Path(temp.name)
+        self.detect = self.mock(
+            patch.object(plugin, "system_chinese", return_value=False)
+        )
+        self.mock(patch.object(plugin, "CHINESE", False))
+        self.mock(patch.object(plugin, "LANGUAGE", "auto"))
         self.script = str(self.home / "Application Support/colima-plugin.30s.py")
         self.mock(
             patch.dict(
@@ -49,9 +55,11 @@ class TestPlugin(unittest.TestCase):
 
     def invoke(self, *args, code=0):
         out = io.StringIO()
-        with patch.object(
-            sys, "argv", [self.script, *args]
-        ), contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
+        with (
+            patch.object(sys, "argv", [self.script, *args]),
+            contextlib.redirect_stdout(out),
+            contextlib.redirect_stderr(io.StringIO()),
+        ):
             self.assertEqual(plugin.main(), code)
         return out.getvalue()
 
@@ -65,6 +73,56 @@ class TestPlugin(unittest.TestCase):
         args = [fields[f"param{i}"] for i in range(1, len(fields) - 2)]
         return self.invoke(*args, **kw)
 
+    def test_language_switch_and_stopped_button(self):
+        self.run_cmd.return_value = json.dumps(dict(STOP, status=" Stopped "))
+        menu = self.invoke()
+        self.click(next(s for s in menu.splitlines() if "--简体中文 |" in s))
+        chinese = self.invoke()
+        self.assertIn("work · 设置与诊断", chinese)
+        self.assertIn("--✓ 简体中文", chinese)
+        line = next(s for s in chinese.splitlines() if s.startswith("启动 work |"))
+        self.run_cmd.side_effect = [json.dumps(STOP), "", json.dumps(UP)]
+        self.click(line)
+        self.assertEqual(self.run_cmd.call_args_list[-2].args[1], "start")
+        self.run_cmd.side_effect = None
+        self.click(next(s for s in chinese.splitlines() if "--English |" in s))
+        self.assertIn("Start work |", self.invoke())
+        self.assertEqual(plugin.read_language(), "en")
+
+    def test_system_language_and_override(self):
+        self.detect.return_value = True
+        self.run_cmd.return_value = json.dumps(STOP)
+        self.assertIn("创建并启动实例", self.invoke())
+        self.invoke("--language", "en")
+        self.assertIn("Create and start profile", self.invoke())
+        self.invoke("--language", "auto")
+        self.assertIn("创建并启动实例", self.invoke())
+
+    def test_language_available_without_colima(self):
+        self.run_cmd.side_effect = plugin.Error("no executable")
+        self.assertIn("Language / 简体中文", self.invoke())
+        self.invoke("--language", "zh-Hans")
+        self.assertIn("语言 / Language", self.invoke())
+
+    def test_chinese_docker_menu_depth(self):
+        self.invoke("--language", "zh-Hans")
+        self.run_cmd.side_effect = [json.dumps(UP), "", ""]
+        lines = self.invoke().splitlines()
+        self.assertIn("--Docker 上下文 · colima-work", lines)
+        self.assertIn("--容器（0/0 运行中）", lines)
+        self.assertIn("--镜像（0）", lines)
+
+    def test_chinese_disk_warning(self):
+        self.invoke("--language", "zh-Hans")
+        self.run_cmd.return_value = json.dumps(dict(STOP, disk=20 * 2**30))
+        self.ask.side_effect = plugin.Cancelled()
+        values = dict(cpu="", memory="", disk="60")
+        with patch.object(plugin, "resource_form", return_value=values):
+            self.vm("edit")
+        message = self.ask.call_args.args[0]
+        self.assertIn("无法原地缩小", message)
+        self.assertIn("20 GiB → 60 GiB", message)
+
     def test_roundtrip(self):
         for verb, before, after in [
             ("start", STOP, UP),
@@ -75,7 +133,8 @@ class TestPlugin(unittest.TestCase):
                 state = json.dumps(before)
                 self.run_cmd.side_effect = [state, "", ""]
                 lines = self.invoke().splitlines()
-                line = next(s for s in lines if s.startswith("--" + verb.title() + " "))
+                prefix = "Start work " if verb == "start" else "--" + verb.title() + " "
+                line = next(s for s in lines if s.startswith(prefix))
                 self.run_cmd.reset_mock()
                 self.run_cmd.side_effect = [state, "", json.dumps(after)]
                 self.assertEqual(self.click(line), "")
@@ -275,18 +334,34 @@ class TestPlugin(unittest.TestCase):
     def test_stopped_polls_only_colima(self):
         self.run_cmd.return_value = json.dumps(STOP)
         menu = self.invoke()
-        self.assertIn("--Start", menu)
+        self.assertIn("Start work |", menu)
         self.assertNotIn("Images", menu)
         self.assertEqual(self.run_cmd.call_args_list, [LIST])
 
     def test_ports(self):
         loopback = socket.inet_ntoa(socket.INADDR_LOOPBACK.to_bytes(4, "big"))
         bindings = (
-            "0.0.0.0:8080->80/tcp, [::]:8080->80/tcp, "
-            f"{loopback}:9090->90/tcp, 53/udp"
+            f"0.0.0.0:8080->80/tcp, [::]:8080->80/tcp, {loopback}:9090->90/tcp, 53/udp"
         )
         self.assertEqual(plugin.local_ports(bindings), [8080, 9090])
         self.assertEqual(plugin.local_ports("10.0.0.5:2222->22/tcp"), [])
+
+    def test_browser_only_opens_local_ports(self):
+        args = ("--vm", "work", "--tool", "browser", "--target")
+        self.run_cmd.return_value = json.dumps(UP)
+        self.invoke(*args, "8080")
+        executable, address = self.run_cmd.call_args.args
+        self.assertEqual(executable, "/usr/bin/open")
+        url = urlsplit(address)
+        self.assertEqual(
+            socket.inet_aton(url.hostname or ""),
+            socket.INADDR_LOOPBACK.to_bytes(4, "big"),
+        )
+        self.assertEqual((url.scheme, url.port), ("http", 8080))
+        for invalid in ("0", "65536", "80@example.org"):
+            self.run_cmd.reset_mock()
+            self.invoke(*args, invalid, code=1)
+            self.assertEqual(self.run_cmd.call_args_list, [LIST])
 
     def test_cache_and_reload(self):
         self.run_cmd.side_effect = [json.dumps(UP), "", "[]", json.dumps(UP), ""]
@@ -388,9 +463,7 @@ class TestPlugin(unittest.TestCase):
             self.run_cmd.side_effect = [stopped, stopped, "", json.dumps(UP)]
             with patch.object(plugin, "translation_status", return_value="available"):
                 self.vm(action)
-            self.assertIn(
-                "--vz-rosetta=" + value, self.run_cmd.call_args_list[-2].args
-            )
+            self.assertIn("--vz-rosetta=" + value, self.run_cmd.call_args_list[-2].args)
         self.assertEqual(self.ask.call_count, 2)
 
     def test_toggle_cancel(self):
@@ -457,9 +530,11 @@ class TestPlugin(unittest.TestCase):
             self.assertIn("fresh · Starting", self.invoke())
 
     def test_swiftbar_refresh_by_name(self):
-        with patch.object(plugin, "IN_SWIFTBAR", True), patch.object(
-            sys, "platform", "darwin"
-        ), patch.object(sys, "argv", ["colima-plugin.sf_simple.10s"]):
+        with (
+            patch.object(plugin, "IN_SWIFTBAR", True),
+            patch.object(sys, "platform", "darwin"),
+            patch.object(sys, "argv", ["colima-plugin.sf_simple.10s"]),
+        ):
             plugin.request_refresh()
         self.assertEqual(
             self.run_cmd.call_args.args[-1],
@@ -467,24 +542,30 @@ class TestPlugin(unittest.TestCase):
         )
 
     def test_macos_27_default(self):
-        with patch.object(sys, "platform", "darwin"), patch.object(
-            plugin.platform, "machine", return_value="arm64"
-        ), patch.object(plugin.platform, "mac_ver", return_value=("27.0.1",)):
+        with (
+            patch.object(sys, "platform", "darwin"),
+            patch.object(plugin.platform, "machine", return_value="arm64"),
+            patch.object(plugin.platform, "mac_ver", return_value=("27.0.1",)),
+        ):
             self.assertIs(plugin.translation_default(), True)
         self.ask.assert_not_called()
 
     def test_intel_does_not_enable_vz_translation(self):
         self.run_cmd.return_value = "0"
-        with patch.object(sys, "platform", "darwin"), patch.object(
-            plugin.platform, "machine", return_value="x86_64"
-        ), patch.object(plugin.platform, "mac_ver", return_value=("27.1",)):
+        with (
+            patch.object(sys, "platform", "darwin"),
+            patch.object(plugin.platform, "machine", return_value="x86_64"),
+            patch.object(plugin.platform, "mac_ver", return_value=("27.1",)),
+        ):
             self.assertIsNone(plugin.translation_default())
         self.ask.assert_not_called()
 
     def test_older_macos_offers_choice(self):
-        with patch.object(sys, "platform", "darwin"), patch.object(
-            plugin.platform, "machine", return_value="arm64"
-        ), patch.object(plugin.platform, "mac_ver", return_value=("26.0",)):
+        with (
+            patch.object(sys, "platform", "darwin"),
+            patch.object(plugin.platform, "machine", return_value="arm64"),
+            patch.object(plugin.platform, "mac_ver", return_value=("26.0",)),
+        ):
             self.assertIs(plugin.translation_default(), False)
         self.ask.assert_not_called()
 

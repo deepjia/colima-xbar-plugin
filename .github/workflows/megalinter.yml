@@ -21,8 +21,6 @@ jobs:
           VALIDATE_ALL_CODEBASE: false
           DEFAULT_BRANCH: main
           DISABLE_LINTERS: SPELL_CSPELL
-          # The upstream Lima script is archived unchanged on this branch.
-          COPYPASTE_JSCPD_ARGUMENTS: --ignore lima-plugin
           ZIZMOR_OFFLINE: "true"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7
         if: always()
