@@ -682,6 +682,11 @@ function run(argv) {
     win.initialFirstResponder = editable[0]
     app.activateIgnoringOtherApps(true)
     win.makeKeyAndOrderFront(null)
+    // Activation completes on the main run loop, after the menu closes.
+    for (let i = 0; i < 20 && !win.isKeyWindow; i++) {
+        $.NSRunLoop.currentRunLoop.runUntilDate(
+            $.NSDate.dateWithTimeIntervalSinceNow(0.05))
+    }
     win.makeFirstResponder(editable[0])
     editable[0].selectText(null)
     if (config.check) {
@@ -690,7 +695,11 @@ function run(argv) {
             const field = controls[key]
             if (!win.makeFirstResponder(field)) throw Error('Focus failed: ' + key)
             field.selectText(null)
-            field.currentEditor.insertText($(config.check[key]))
+            const editor = field.currentEditor
+            if (!editor || editor.isNil()) {
+                throw Error('No field editor for ' + key + ', key window: ' + win.isKeyWindow)
+            }
+            editor.insertTextReplacementRange($(config.check[key]), editor.selectedRange)
         }
     } else {
         const result = alert.runModal
