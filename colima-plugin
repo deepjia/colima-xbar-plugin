@@ -5,7 +5,7 @@
 # Copyright 2021-2024, Joe Block <jpb@unixorn.net>
 #
 # <xbar.title>Colima Control</xbar.title>
-# <xbar.version>v2.2.0</xbar.version>
+# <xbar.version>v2.3.0</xbar.version>
 # <xbar.author>deepjia, Joe Block</xbar.author>
 # <xbar.author.github>deepjia,unixorn</xbar.author.github>
 # <xbar.desc>Control Colima VM</xbar.desc>
@@ -29,7 +29,7 @@ import subprocess
 import sys
 import time
 
-VERSION = "2.2.0"
+VERSION = "2.3.0"
 IN_SWIFTBAR = "SWIFTBAR" in os.environ
 
 # Let the host choose the foreground in both light and dark mode.
@@ -341,25 +341,138 @@ def report(message, alert=False):
         print(message, file=sys.stderr)
 
 
-def settings(item, creating):
-    options = []
-    for flag, key, unit in (("cpu", "cpus", 1), ("memory", "memory", 2**30),
-                            ("disk", "disk", 2**30)):
-        old = item.get(key)
-        current = f"{old/unit:g}" if isinstance(old, (int, float)) else "default"
-        label = {"cpu": "CPU", "memory": "Memory (GiB)", "disk": "Data disk (GiB)"}[flag]
-        value = dialog(f"{label} · current: {current}. Leave blank to keep.", "")
-        if not value or value == current:
+# AppKit is built into macOS. Only JSON data crosses the process boundary.
+FORM = r"""
+ObjC.import('AppKit')
+function run(argv) {
+    const config = JSON.parse(argv[0])
+    const app = $.NSApplication.sharedApplication
+    const alert = $.NSAlert.alloc.init
+    alert.messageText = config.create ? 'Create Colima profile' : 'Edit ' + config.name
+    alert.informativeText = config.error || (config.create
+        ? 'Leave resource fields blank to use Colima defaults.'
+        : 'Blank fields keep their current values.')
+    const panel = $.NSView.alloc.initWithFrame($.NSMakeRect(0, 0, 360, 218))
+    function label(text, x, y, w) {
+        const field = $.NSTextField.labelWithString(text)
+        field.frame = $.NSMakeRect(x, y, w, 20)
+        field.textColor = $.NSColor.secondaryLabelColor
+        panel.addSubview(field)
+        return field
+    }
+    const controls = {}
+    const editable = []
+    function row(key, title, y, hint, unit) {
+        label(title, 0, y + 1, 105)
+        const field = $.NSTextField.alloc.initWithFrame($.NSMakeRect(108, y, 245, 24))
+        field.stringValue = config[key]
+        field.placeholderString = hint
+        if (key === 'name' && !config.create) {
+            field.editable = false
+            field.bezeled = false
+            field.drawsBackground = false
+        } else {
+            editable.push(field)
+        }
+        if (unit) {
+            field.frame = $.NSMakeRect(108, y, 162, 24)
+            label(unit, 280, y + 1, 76)
+        }
+        controls[key] = field
+        panel.addSubview(field)
+    }
+    row('name', 'Profile', 190, 'default', '')
+    row('cpu', 'CPU', 155, 'Default', 'cores')
+    row('memory', 'Memory', 120, 'Default', 'GiB')
+    row('disk', 'Data disk', 85, 'Default', 'GiB')
+    const warning = label('The data disk can grow but cannot shrink in place.', 0, 55, 360)
+    warning.font = $.NSFont.systemFontOfSize(12)
+    let box
+    if (config.translation !== null) {
+        box = $.NSButton.alloc.initWithFrame($.NSMakeRect(0, 16, 360, 24))
+        box.setButtonType(3)
+        box.title = 'Enable x86_64 Linux translation (VZ)'
+        box.state = config.translation ? 1 : 0
+        panel.addSubview(box)
+        editable.push(box)
+    } else {
+        label('Root disk settings are unchanged.', 0, 16, 360)
+    }
+    for (let i = 1; i < editable.length; i++) {
+        editable[i - 1].nextKeyView = editable[i]
+    }
+    alert.accessoryView = panel
+    alert.addButtonWithTitle(config.create ? 'Create & Start' : 'Apply & Start')
+    alert.addButtonWithTitle('Cancel')
+    alert.window.initialFirstResponder = editable[0]
+    if (!config.check) {
+        app.activateIgnoringOtherApps(true)
+        if (alert.runModal !== 1000) return 'cancel'
+    }
+    for (const key of Object.keys(controls)) {
+        config[key] = ObjC.unwrap(controls[key].stringValue).trim()
+    }
+    if (box) config.translation = Number(box.state) === 1
+    return JSON.stringify(config)
+}
+"""
+
+
+def resource_form(values):
+    result = run("/usr/bin/osascript", "-l", "JavaScript", "-e", FORM, "--",
+                 json.dumps(values), timeout=600)
+    if result == "cancel":
+        raise Cancelled()
+    return json.loads(result)
+
+
+def configure(vm, item=None):
+    creating = item is None
+    current = item or {}
+    units = {"cpu": ("cpus", 1), "memory": ("memory", 2**30), "disk": ("disk", 2**30)}
+    original = {}
+    for field, (key, scale) in units.items():
+        value = current.get(key)
+        original[field] = f"{value/scale:g}" if isinstance(value, (int, float)) else ""
+    default = translation_default() if creating else None
+    form = dict(original, name=vm, create=creating, translation=default)
+    while True:
+        form = resource_form(form)
+        options = []
+        growth = None
+        try:
+            name = profile(form["name"] or "default") if creating else vm
+            for field in units:
+                raw = form[field]
+                if not raw or raw == original[field]:
+                    continue
+                pattern = r"[0-9]+(?:\.[0-9]+)?" if field == "memory" else r"[0-9]+"
+                if len(raw) > 12 or not re.fullmatch(pattern, raw) or float(raw) <= 0:
+                    raise Error(f"Invalid {field}. Enter a positive "
+                                + ("number." if field == "memory" else "whole number."))
+                if field == "disk" and not creating:
+                    old = current.get("disk")
+                    if not isinstance(old, (int, float)) or old <= 0:
+                        raise Error("Size unknown. Leave Data disk blank to keep it unchanged.")
+                    if int(raw)*2**30 < old:
+                        raise Error("The data disk cannot shrink. Keep or increase its size.")
+                    if int(raw)*2**30 == old:
+                        continue
+                    growth = f"{old/2**30:g} GiB → {int(raw)} GiB"
+                options.extend(["--" + field, raw])
+        except Error as exc:
+            form["error"] = str(exc)
             continue
-        pattern = r"[0-9]+(?:\.[0-9]+)?" if flag == "memory" else r"[0-9]+"
-        if len(value) > 12 or not re.fullmatch(pattern, value) or float(value) <= 0:
-            raise Error("Invalid " + label)
-        if flag == "disk" and isinstance(old, int) and int(value)*unit < old:
-            raise Error("A disk cannot be shrunk.")
-        options.extend(["--" + flag, value])
-    if creating:
-        options.extend(new_profile_translation())
-    return options
+        if growth:
+            dialog(f"{vm} · Expand data disk?\n{growth}\n"
+                   "This cannot be undone in place. Shrinking later requires "
+                   "migrating your data to another disk. Continue and start?")
+        if creating and default is not None:
+            if form["translation"]:
+                options.extend(["--vm-type=vz", "--vz-rosetta"])
+            elif default:
+                options.append("--vz-rosetta=false")
+        return name, options
 
 
 def context(vm):
@@ -517,26 +630,20 @@ def active_phases():
     return result
 
 
-def new_profile_translation():
+def translation_default():
     """Only new Apple silicon profiles receive a default. Never edit an existing VM."""
     if sys.platform != "darwin":
-        return []
+        return None
     major = platform.mac_ver()[0].partition(".")[0]
     if not major.isdecimal() or int(major) < 13:
-        return []
+        return None
     if platform.machine() != "arm64":
         try:
             if run("/usr/sbin/sysctl", "-n", "hw.optional.arm64") != "1":
-                return []
+                return None
         except Error:
-            return []
-    if int(major) < 27:
-        choice = dialog("Enable x86_64 Linux translation (VZ + Rosetta)? (y/n)", "n").lower()
-        if choice not in ("", "y", "n"):
-            raise Error("Expected y or n.")
-        if choice != "y":
-            return []
-    return ["--vm-type=vz", "--vz-rosetta"]
+            return None
+    return int(major) >= 27
 
 
 def operate(cli):
@@ -548,7 +655,7 @@ def operate(cli):
     if action in modes or action == "keep-root":
         action = "start"
     if action == "create":
-        vm = profile(dialog("New profile name", vm))
+        vm, creation_flags = configure(vm)
     # One advisory lock per user/profile, automatically released on exit.
     base = Path.home() / "Library/Caches/colima-xbar"
     base.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -603,10 +710,12 @@ def operate(cli):
                        f"Colima may save this setting. Requires an existing VZ VM.\n{note}")
                 flags.append("--vz-rosetta=" + str(enable).lower())
         if action in ("edit", "create"):
-            flags = settings(item or {}, action == "create")
-            if action == "edit" and not flags:
-                raise Cancelled()
-            dialog(f"{action.title()} and start {vm}?\n" + " ".join(flags))
+            if action == "create":
+                flags = creation_flags
+            else:
+                _, flags = configure(vm, item)
+                if not flags:
+                    raise Cancelled()
             action = "start"
         elif action == "delete":
             dialog(f"Delete stopped profile {vm}? Settings and local data may be lost.")
