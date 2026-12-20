@@ -4,9 +4,17 @@
 
 在 macOS 菜单栏按需启动 Colima，查看 Docker 容器和镜像，用完就停。刷新菜单不会启动虚拟机。
 
-## 安装
+## 依赖
 
-建议使用 [SwiftBar 2.1.2 beta 1](https://github.com/swiftbar/SwiftBar/releases/tag/v2.1.2-beta-1) 或更高版本，避免刷新后子菜单变灰、无法展开。
+- 推荐 **SwiftBar**，它比 [xbar](https://github.com/matryer/xbar/releases) 更新更频繁。请使用 SwiftBar 2.1.2 beta 1 或[更高版本](https://github.com/swiftbar/SwiftBar/releases)，避免刷新后子菜单变灰、无法展开。
+- Python 3.9 或更高版本。
+- [Colima](https://github.com/abiosoft/colima) 和 Docker CLI，可用 Homebrew 一起安装。
+
+```sh
+brew install colima docker
+```
+
+## 安装
 
 打开 [colima-plugin.30s.py](colima-plugin.30s.py)，点 **Download raw file**，把下载的文件放进对应的插件目录。
 
@@ -16,10 +24,6 @@
 | xbar | 放到 `~/Library/Application Support/xbar/plugins/`，或在仓库根目录执行 `make install`。 |
 
 升级时请替换旧脚本。若图标没有出现，在插件目录执行 `chmod +x colima-plugin.30s.py`，然后刷新全部插件。
-
-### 依赖
-
-[SwiftBar](https://github.com/swiftbar/SwiftBar) 或 [xbar](https://github.com/matryer/xbar)、[Colima](https://github.com/abiosoft/colima) 和 Python 3.9+。管理容器和镜像还需要 Docker CLI。
 
 ## 菜单
 
