@@ -115,10 +115,8 @@ class TestPlugin(unittest.TestCase):
     def test_chinese_disk_warning(self):
         self.invoke("--language", "zh-Hans")
         self.run_cmd.return_value = json.dumps(dict(STOP, disk=20 * 2**30))
-        self.ask.side_effect = plugin.Cancelled()
-        values = dict(cpu="", memory="", disk="60")
-        with patch.object(plugin, "resource_form", return_value=values):
-            self.vm("edit")
+        self.ask.side_effect = ["", "", "60", plugin.Cancelled()]
+        self.vm("edit")
         message = self.ask.call_args.args[0]
         self.assertIn("无法原地缩小", message)
         self.assertIn("20 GiB → 60 GiB", message)
@@ -206,11 +204,9 @@ class TestPlugin(unittest.TestCase):
         self.assertEqual(self.run_cmd.call_args_list, [LIST, LIST])
 
     def test_edit_without_rosetta(self):
-        form = dict(cpu="4", memory="", disk="")
+        self.ask.side_effect = ["4", "", ""]
         self.run_cmd.side_effect = [json.dumps(STOP)] * 2 + ["", json.dumps(UP)]
-        with patch.object(plugin, "resource_form", return_value=form):
-            self.vm("edit")
-        self.ask.assert_not_called()
+        self.vm("edit")
         self.assertEqual(
             self.run_cmd.call_args_list[2],
             call("colima", "start", "--profile", "work", "--cpu", "4", timeout=600),
@@ -220,12 +216,11 @@ class TestPlugin(unittest.TestCase):
         stopped = json.dumps(dict(STOP, cpus=2, memory=2**30, disk=40 * 2**30))
         self.run_cmd.side_effect = [stopped, stopped, stopped, "", json.dumps(UP)]
         line = next(s for s in self.invoke().splitlines() if "Edit and start" in s)
-        self.ask.side_effect = ["4", "2.5", "40"]
-        with patch.object(
-            plugin, "resource_form", side_effect=lambda v: dict(v, stepwise=True)
-        ):
-            self.click(line)
-        self.assertEqual([c.args[1] for c in self.ask.call_args_list], ["2", "1", "40"])
+        self.ask.side_effect = ["4", "2.5", "20", "40"]
+        self.click(line)
+        self.assertEqual(
+            [c.args[1] for c in self.ask.call_args_list], ["2", "1", "40", "40"]
+        )
         self.assertEqual(
             self.run_cmd.call_args_list[-2],
             call(
@@ -244,68 +239,60 @@ class TestPlugin(unittest.TestCase):
     def test_stepwise_cancel_never_starts(self):
         self.run_cmd.return_value = json.dumps(STOP)
         self.ask.side_effect = ["4", plugin.Cancelled()]
-        with patch.object(
-            plugin, "resource_form", side_effect=lambda v: dict(v, stepwise=True)
-        ):
-            self.vm("edit")
+        self.vm("edit")
         self.assertEqual(self.run_cmd.call_args_list, [LIST])
 
     def test_create(self):
-        self.run_cmd.side_effect = ["", "", "", json.dumps(UP)]
+        self.run_cmd.side_effect = ["on", "", "", "", json.dumps(UP)]
+        self.ask.side_effect = ["work", "", "", ""]
         self.mock(patch.object(plugin, "translation_default", return_value=True))
-        with patch.object(
-            plugin, "resource_form", side_effect=lambda values: values
-        ) as form:
-            self.vm("create")
-        form.assert_called_once()
-        self.ask.assert_not_called()
-        self.assertIn("--vz-rosetta", self.run_cmd.call_args_list[2].args)
+        self.vm("create")
+        self.assertEqual(self.run_cmd.call_args_list[0].args[-1], "Enable")
+        self.assertIn("--vz-rosetta", self.run_cmd.call_args_list[3].args)
 
     def test_expand_requires_confirmation(self):
-        stopped = json.dumps(dict(STOP, disk=40 * 2**30))
-        self.run_cmd.return_value = stopped
-        self.ask.side_effect = plugin.Cancelled()
-        values = dict(cpu="4", memory="2.5", disk="80")
-        with patch.object(plugin, "resource_form", return_value=values):
-            self.vm("edit")
+        self.run_cmd.return_value = json.dumps(dict(STOP, disk=40 * 2**30))
+        self.ask.side_effect = ["4", "2.5", "80", plugin.Cancelled()]
+        self.vm("edit")
         message = self.ask.call_args.args[0]
         self.assertIn("40 GiB → 80 GiB", message)
         self.assertIn("cannot be undone", message)
         self.assertEqual(self.run_cmd.call_args_list, [LIST])
 
-    def test_shrink_and_invalid_input_retain_fields(self):
-        item = dict(STOP, disk=64 * 2**30, cpus=2, memory=2**30)
-        seen = []
-
-        def respond(values):
-            seen.append(values.copy())
-            if len(seen) == 1:
-                return dict(values, cpu="4", disk="20")
-            if len(seen) == 2:
-                return dict(values, disk="80", memory="-5")
-            return dict(values, memory="2.5")
-
-        with patch.object(plugin, "resource_form", side_effect=respond):
-            name, flags = plugin.configure("work", item)
+    def test_shrink_retries_only_disk_with_current_size(self):
+        item = dict(STOP, disk=100 * 2**30, cpus=2, memory=2**30)
+        self.ask.side_effect = ["4", "2.5", "50", "100"]
+        name, flags = plugin.configure("work", item)
         self.assertEqual(name, "work")
-        self.assertEqual(seen[0]["disk"], "64")
-        self.assertIn("cannot shrink", seen[1]["error"])
-        self.assertEqual(seen[1]["cpu"], "4")
-        self.assertIn("Invalid memory", seen[2]["error"])
-        self.assertEqual(flags, ["--cpu", "4", "--memory", "2.5", "--disk", "80"])
-        self.ask.assert_called_once()
+        self.assertEqual(flags, ["--cpu", "4", "--memory", "2.5"])
+        self.assertEqual(
+            [c.args[1] for c in self.ask.call_args_list], ["2", "1", "100", "100"]
+        )
+        self.assertIn("cannot shrink", self.ask.call_args.args[0])
 
-    def test_form_translation_opt_out(self):
+    def test_invalid_resources_retry_in_place(self):
+        item = dict(STOP, disk=100 * 2**30, cpus=2, memory=2**30)
+        self.ask.side_effect = ["0", "4", "-5", "2.5", "bad", "50", "120", ""]
+        _, flags = plugin.configure("work", item)
+        self.assertEqual(flags, ["--cpu", "4", "--memory", "2.5", "--disk", "120"])
+        self.assertEqual(
+            [c.args[1] for c in self.ask.call_args_list[:-1]],
+            ["2", "2", "1", "1", "100", "100", "100"],
+        )
+        self.assertIn("100 GiB → 120 GiB", self.ask.call_args.args[0])
+
+    def test_translation_opt_out(self):
         self.mock(patch.object(plugin, "translation_default", return_value=True))
-        with patch.object(
-            plugin, "resource_form", side_effect=lambda v: dict(v, translation=False)
-        ):
-            self.assertEqual(plugin.configure("work"), ("work", ["--vz-rosetta=false"]))
+        self.ask.side_effect = ["bad name", "work", "", "", ""]
+        self.run_cmd.return_value = "off"
+        self.assertEqual(plugin.configure("work"), ("work", ["--vz-rosetta=false"]))
 
-    def test_cancel_form(self):
+    def test_cancel_translation(self):
+        self.mock(patch.object(plugin, "translation_default", return_value=False))
+        self.ask.side_effect = ["work", "", "", ""]
         self.run_cmd.return_value = "cancel"
         self.vm("create")
-        self.assertEqual(self.run_cmd.call_args.args[0], "/usr/bin/osascript")
+        self.assertEqual(self.run_cmd.call_args.args[-1], "Disable")
         self.assertEqual(self.run_cmd.call_count, 1)
 
     def test_failure(self):

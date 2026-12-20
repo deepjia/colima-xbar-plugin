@@ -5,7 +5,7 @@
 # Copyright 2021-2024, Joe Block <jpb@unixorn.net>
 #
 # <xbar.title>Colima Control</xbar.title>
-# <xbar.version>v2.4.2</xbar.version>
+# <xbar.version>v2.4.3</xbar.version>
 # <xbar.author>deepjia, Joe Block</xbar.author>
 # <xbar.author.github>deepjia,unixorn</xbar.author.github>
 # <xbar.desc>Control Colima VM</xbar.desc>
@@ -32,7 +32,7 @@ import subprocess  # nosec B404
 import sys
 import time
 
-VERSION = "2.4.2"
+VERSION = "2.4.3"
 IN_SWIFTBAR = "SWIFTBAR" in os.environ
 
 # Let the host choose the foreground in both light and dark mode.
@@ -599,248 +599,137 @@ def report(message, alert=False):
         print(message, file=sys.stderr)
 
 
-# AppKit is built into macOS. Only JSON data crosses the process boundary.
-FORM = r"""
-ObjC.import('AppKit')
-function run(argv) {
-    const config = JSON.parse(argv[0])
-    const t = (en, zh) => config.chinese ? zh : en
-    const app = $.NSApplication.sharedApplication
-    // osascript may start as a background process under a menu bar host.
-    app.setActivationPolicy(1)
-    app.finishLaunching
-    const alert = $.NSAlert.alloc.init
-    alert.messageText = config.create
-        ? t('Create Colima profile', '创建 Colima 实例')
-        : t('Edit ', '编辑实例 ') + config.name
-    alert.informativeText = config.error || (config.create
-        ? t('Leave resource fields blank to use Colima defaults.',
-            '资源参数留空时使用 Colima 默认值。')
-
-        : t('Blank fields keep their current values.', '留空表示保留原值。'))
-    const panel = $.NSView.alloc.initWithFrame($.NSMakeRect(0, 0, 360, 218))
-    function label(text, x, y, w) {
-        const field = $.NSTextField.labelWithString(text)
-        field.frame = $.NSMakeRect(x, y, w, 20)
-        field.textColor = $.NSColor.secondaryLabelColor
-        panel.addSubview(field)
-        return field
-    }
-    const controls = {}
-    const editable = []
-    function row(key, title, y, hint, unit) {
-        label(title, 0, y + 1, 105)
-        if (key === 'name' && !config.create) {
-            label(config.name, 108, y + 1, 245)
-            return
-        }
-        const field = $.NSTextField.alloc.initWithFrame($.NSMakeRect(108, y, 245, 24))
-        field.stringValue = config[key]
-        field.placeholderString = hint
-        field.enabled = true
-        field.selectable = true
-        field.editable = true
-        editable.push(field)
-        if (unit) {
-            field.frame = $.NSMakeRect(108, y, 162, 24)
-            label(unit, 280, y + 1, 76)
-        }
-        controls[key] = field
-        panel.addSubview(field)
-    }
-    row('name', t('Profile', '实例名称'), 190, 'default', '')
-    row('cpu', 'CPU', 155, t('Default', '默认'), t('cores', '核'))
-    row('memory', t('Memory', '内存'), 120, t('Default', '默认'), 'GiB')
-    row('disk', t('Data disk', '数据盘'), 85, t('Default', '默认'), 'GiB')
-    const warning = label(
-        t('The data disk can grow but cannot shrink in place.',
-          '数据盘可以扩容，扩容后无法原地缩小。'), 0, 55, 360)
-    warning.font = $.NSFont.systemFontOfSize(12)
-    let box
-    if (config.translation !== null) {
-        box = $.NSButton.alloc.initWithFrame($.NSMakeRect(0, 16, 360, 24))
-        box.setButtonType(3)
-        box.title = t('Enable x86_64 Linux translation (VZ)', '启用 x86_64 Linux 转译（VZ）')
-        box.state = config.translation ? 1 : 0
-        panel.addSubview(box)
-        editable.push(box)
-    } else {
-        label(t('Root disk settings are unchanged.', '根盘设置保持不变。'), 0, 16, 360)
-    }
-    for (let i = 1; i < editable.length; i++) {
-        editable[i - 1].nextKeyView = editable[i]
-    }
-    alert.accessoryView = panel
-    alert.addButtonWithTitle(config.create
-        ? t('Create & Start', '创建并启动')
-        : t('Apply & Start', '应用并启动'))
-    alert.addButtonWithTitle(t('Cancel', '取消'))
-    alert.addButtonWithTitle(t('Step by step…', '分步输入…'))
-    // NSAlert attaches its accessory controls when it lays out the panel.
-    alert.layout
-    const win = alert.window
-    win.becomesKeyOnlyIfNeeded = false
-    win.initialFirstResponder = editable[0]
-    win.makeKeyAndOrderFront(null)
-    $.NSRunningApplication.currentApplication.activateWithOptions(3)
-    // Activation completes on the main run loop, after the menu closes.
-    for (let i = 0; i < 30 && !win.isKeyWindow; i++) {
-        if (i % 5 === 0) {
-            app.activateIgnoringOtherApps(true)
-            win.makeKeyAndOrderFront(null)
-        }
-        $.NSRunLoop.currentRunLoop.runUntilDate(
-            $.NSDate.dateWithTimeIntervalSinceNow(0.05))
-    }
-    if (!win.isKeyWindow) win.makeKeyWindow
-    win.makeFirstResponder(editable[0])
-    editable[0].selectText(null)
-    const ready = win.isKeyWindow && !editable[0].currentEditor.isNil()
-    if (!ready) config.stepwise = true
-    if (config.check) {
-        if (editable[0].currentEditor.isNil()) {
-            throw Error('No initial field editor')
-        }
-        config.focus = {key: win.isKeyWindow, active: app.isActive}
-        // CI edits the actual AppKit field editor, not the model values.
-        for (const key of Object.keys(config.check)) {
-            const field = controls[key]
-            if (!win.makeFirstResponder(field)) throw Error('Focus failed: ' + key)
-            field.selectText(null)
-            const editor = field.currentEditor
-            if (!editor || editor.isNil()) {
-                throw Error('Missing editor: ' + key + ', key=' + win.isKeyWindow
-                    + ', active=' + app.isActive + ', visible=' + win.isVisible
-                    + ', attached=' + !field.window.isNil() + ', first='
-                    + ObjC.unwrap(win.firstResponder.className))
-            }
-            editor.insertTextReplacementRange(
-                $(config.check[key]), editor.selectedRange)
-        }
-    } else if (ready) {
-        const result = alert.runModal
-        if (result === 1002) config.stepwise = true
-        else if (result !== 1000) return 'cancel'
-    }
-    win.makeFirstResponder(win)
-    win.orderOut(null)
-    for (const key of Object.keys(controls)) {
-        config[key] = ObjC.unwrap(controls[key].stringValue).trim()
-    }
-    if (box) config.translation = Number(box.state) === 1
-    return JSON.stringify(config)
-}
-"""
-
-
-def resource_form(values):
+def choose_translation(default):
+    script = """
+    on run argv
+        set {prompt, cancelLabel, offLabel, onLabel, selected} to argv
+        try
+            set reply to display dialog prompt with title "Colima" ¬
+                buttons {cancelLabel, offLabel, onLabel} default button selected ¬
+                cancel button cancelLabel
+            if button returned of reply is onLabel then return "on"
+            return "off"
+        on error number -128
+            return "cancel"
+        end try
+    end run
+    """
+    off, on = choose("Disable", "关闭"), choose("Enable", "开启")
     result = run(
         "/usr/bin/osascript",
-        "-l",
-        "JavaScript",
         "-e",
-        FORM,
+        script,
         "--",
-        json.dumps(dict(values, chinese=CHINESE)),
-        timeout=600,
+        choose(
+            "Enable x86_64 Linux translation (VZ)?", "启用 x86_64 Linux 转译（VZ）？"
+        ),
+        choose("Cancel", "取消"),
+        off,
+        on,
+        on if default else off,
+        timeout=300,
     )
-    if result == "cancel":
+    if result not in ("on", "off"):
         raise Cancelled()
-    fields = json.loads(result)
-    fields.pop("chinese", None)
-    return fields
+    return result == "on"
 
 
-def stepwise_form(values):
-    fields = values.copy()
-    error = fields.pop("error", "")
-    prompts = {
-        "cpu": choose("CPU cores", "CPU 核数"),
-        "memory": choose("Memory (GiB)", "内存（GiB）"),
-        "disk": choose("Data disk (GiB, cannot shrink)", "数据盘（GiB，无法缩小）"),
-    }
-    if fields["create"]:
-        prompts = {"name": choose("Profile name", "实例名称"), **prompts}
-    for key, title in prompts.items():
-        prefix = error + "\n" if error else ""
-        fields[key] = dialog(prefix + title, fields[key])
-        error = ""
-    return fields
+def ask_name(vm):
+    title = choose("Profile name", "实例名称")
+    prompt = title
+    while True:
+        raw = dialog(prompt, vm)
+        try:
+            return profile(raw or "default")
+        except Error as exc:
+            prompt = f"{exc}\n{title}"
+
+
+def ask_resource(field, title, initial, creating, disk_bytes):
+    hint = (
+        choose("Leave blank for the Colima default.", "留空使用 Colima 默认值。")
+        if creating
+        else choose("Leave blank to keep the current value.", "留空保留原值。")
+    )
+    prompt = f"{title}\n{hint}"
+    pattern = r"[0-9]+(?:\.[0-9]+)?" if field == "memory" else r"[0-9]+"
+    while True:
+        raw = dialog(prompt, initial)
+        if not raw or raw == initial:
+            return ""
+        if len(raw) > 12 or not re.fullmatch(pattern, raw) or float(raw) <= 0:
+            error = (
+                choose("Enter a positive number.", "请输入正数。")
+                if field == "memory"
+                else choose("Enter a positive whole number.", "请输入正整数。")
+            )
+            prompt = f"{title}\n{error}"
+            continue
+        if field == "disk" and not creating:
+            if not isinstance(disk_bytes, (int, float)) or disk_bytes <= 0:
+                error = choose(
+                    "Size unknown. Leave blank to keep it.",
+                    "当前容量未知，请留空保留原值。",
+                )
+            elif int(raw) * 2**30 < disk_bytes:
+                error = choose(
+                    f"Data disk cannot shrink. Enter at least {initial} GiB.",
+                    f"数据盘无法缩小。请保留 {initial} GiB 或输入更大容量。",
+                )
+            elif int(raw) * 2**30 == disk_bytes:
+                return ""
+            else:
+                return raw
+            prompt = f"{title}\n{error}"
+            continue
+        return raw
 
 
 def configure(vm, item=None):
     creating = item is None
     current = item or {}
-    units = {"cpu": ("cpus", 1), "memory": ("memory", 2**30), "disk": ("disk", 2**30)}
-    original = {}
-    for field, (key, scale) in units.items():
+    name = ask_name(vm) if creating else vm
+    options = []
+    resources_to_edit = (
+        ("cpu", "cpus", 1, choose("CPU cores", "CPU 核数")),
+        ("memory", "memory", 2**30, choose("Memory (GiB)", "内存（GiB）")),
+        (
+            "disk",
+            "disk",
+            2**30,
+            choose("Data disk (GiB, cannot shrink)", "数据盘（GiB，无法缩小）"),
+        ),
+    )
+    for field, key, scale, title in resources_to_edit:
         value = current.get(key)
-        original[field] = (
-            f"{value / scale:g}" if isinstance(value, (int, float)) else ""
+        initial = (
+            f"{value / scale:g}"
+            if isinstance(value, (int, float)) and value > 0
+            else ""
         )
-    default = translation_default() if creating else None
-    form: dict = dict(original, name=vm, create=creating, translation=default)
-    while True:
-        if not form.get("stepwise"):
-            form = resource_form(form)
-        if form.get("stepwise"):
-            form = stepwise_form(form)
-        options = []
-        growth = None
-        try:
-            name = profile(form["name"] or "default") if creating else vm
-            for field in units:
-                raw = form[field]
-                if not raw or raw == original[field]:
-                    continue
-                pattern = r"[0-9]+(?:\.[0-9]+)?" if field == "memory" else r"[0-9]+"
-                if len(raw) > 12 or not re.fullmatch(pattern, raw) or float(raw) <= 0:
-                    kind = "正数" if field == "memory" else "正整数"
-                    raise Error(
-                        choose(
-                            f"Invalid {field}. Enter a positive "
-                            + ("number." if field == "memory" else "whole number."),
-                            f"{localized(field)}输入无效。请填写{kind}。",
-                        )
-                    )
-                if field == "disk" and not creating:
-                    old = current.get("disk")
-                    if not isinstance(old, (int, float)) or old <= 0:
-                        raise Error(
-                            choose(
-                                "Size unknown. Leave Data disk blank.",
-                                "当前容量未知，请将数据盘留空以保持原值。",
-                            )
-                        )
-                    if int(raw) * 2**30 < old:
-                        raise Error(
-                            choose(
-                                "Data disk cannot shrink. Keep or increase it.",
-                                "数据盘无法缩小，请保留原容量或扩容。",
-                            )
-                        )
-                    if int(raw) * 2**30 == old:
-                        continue
-                    growth = f"{old / 2**30:g} GiB → {int(raw)} GiB"
-                options.extend(["--" + field, raw])
-        except Error as exc:
-            form["error"] = str(exc)
+        raw = ask_resource(
+            field, f"{name} · {title}", initial, creating, current.get("disk")
+        )
+        if not raw:
             continue
-        if growth:
+        if field == "disk" and not creating:
+            growth = f"{initial} GiB → {int(raw)} GiB"
             dialog(
                 choose(
-                    f"{vm} · Expand data disk?\n{growth}\n"
-                    "This cannot be undone in place. Shrinking later requires "
-                    "migrating your data to another disk. Continue and start?",
-                    f"{vm} · 确认扩容数据盘？\n{growth}\n扩容后无法原地缩小。如需缩小，必须将数据迁移到其他磁盘。继续扩容并启动吗？",
+                    f"{name} · Expand data disk?\n{growth}\n"
+                    "This cannot be undone in place. Continue and start?",
+                    f"{name} · 确认扩容数据盘？\n{growth}\n扩容后无法原地缩小。继续扩容并启动吗？",
                 )
             )
-        if creating and default is not None:
-            if form["translation"]:
+        options.extend(["--" + field, raw])
+    if creating:
+        default = translation_default()
+        if default is not None:
+            if choose_translation(default):
                 options.extend(["--vm-type=vz", "--vz-rosetta"])
             elif default:
                 options.append("--vz-rosetta=false")
-        return name, options
+    return name, options
 
 
 def context(vm):

@@ -6,6 +6,8 @@ Start Colima when you need Docker, inspect containers and images, then stop the 
 
 ## Installation
 
+We recommend [SwiftBar 2.1.2 beta 1](https://github.com/swiftbar/SwiftBar/releases/tag/v2.1.2-beta-1) or later to prevent submenus from turning grey after a refresh.
+
 Open [colima-plugin.30s.py](colima-plugin.30s.py), click **Download raw file**, and copy it to your plugin folder.
 
 | App | Where to put the file |
@@ -29,7 +31,7 @@ Keep only one copy when upgrading. If the icon is missing, run `chmod +x colima-
 | Images | Pull, inspect, copy a reference or remove an image. **Reload images** bypasses the two-minute cache. |
 | Clean dangling images | Preview candidates and confirm before running `docker image prune --force` for this profile. |
 
-Create a profile from the main menu. Leave resource fields blank for Colima defaults. To resize, stop the VM and choose **Edit and start…**. **An expanded data disk cannot shrink in place.**
+Create a profile from the main menu. The plugin asks for CPU, memory and disk in sequence. Leave a prompt blank for the Colima default. To resize, stop the VM and choose **Edit and start…**. **An expanded data disk cannot shrink in place.**
 
 ## Language and appearance
 
