@@ -8,10 +8,10 @@ help:
 i: install
 install:
 	@mkdir -p "$(PLUGIN_DIR)"
-	@install -m 755 colima-plugin "$(PLUGIN_DIR)/$(PLUGIN_FILE)"
+	@install -m 755 colima-plugin.py "$(PLUGIN_DIR)/$(PLUGIN_FILE)"
 l: lint
 lint:
-	$(PYTHON) -c "compile(open('colima-plugin').read(), 'colima-plugin', 'exec')"
+	$(PYTHON) -c "compile(open('colima-plugin.py').read(), 'colima-plugin.py', 'exec')"
 t: test
 test: lint
 	$(PYTHON) -B -m unittest discover -s tests -v

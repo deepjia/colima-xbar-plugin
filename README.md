@@ -1,6 +1,8 @@
 # Colima Control for xbar and SwiftBar
 
-A standalone macOS menu for Colima profiles and Docker resources. Adapted from [unixorn/lima-xbar-plugin](https://github.com/unixorn/lima-xbar-plugin). The original Lima script is separate. Install only `colima-plugin` to control Colima.
+**English** · [简体中文](README.zh-CN.md)
+
+A standalone macOS menu for Colima profiles and Docker resources. Adapted from [unixorn/lima-xbar-plugin](https://github.com/unixorn/lima-xbar-plugin). The standalone source is `colima-plugin.py`. The old Lima script is no longer distributed.
 
 ## Install or upgrade
 
@@ -11,6 +13,14 @@ Use Python 3.9+, Colima with `list --json` and `--profile`, and xbar or SwiftBar
 3. Refresh all plugins. The default file is `colima-plugin.30s.py`. To install manually, copy that executable into your plugin folder and use `chmod +x` if necessary.
 
 SwiftBar uses a monochrome cube and xbar uses a hexagon. An outline means no profile is running. A filled icon means at least one profile is running. The text theme uses Colima ○ and Colima ●. For text or symbol themes, rename the file to `colima-plugin.30s.text.py` or `colima-plugin.30s.sf_simple.py`. Legacy theme-first names are recognized by the script. Keep the interval second for hosts that read that part. Change 30s to 1m to poll less often.
+
+## Language and refresh
+
+Choose **Language / 简体中文 → System default, 简体中文 or English**. The default follows the primary macOS language. Chinese locales use Simplified Chinese and other locales use English. Preferences are saved in `~/Library/Application Support/ColimaControl/language`. Docker output, profile names, commands and raw logs remain unchanged.
+
+When copying manually, rename `colima-plugin.py` to `colima-plugin.30s.py`. In SwiftBar, omitting the interval disables periodic refresh. Explicit menu actions can still request refreshes. Use a timed filename to reflect changes made in Terminal.
+
+Stopped profiles have a top-level **Start NAME** button and a separate **Settings and diagnostics** submenu.
 
 ## Progress and notifications
 
@@ -40,7 +50,7 @@ When editing a stopped profile, unchanged or blank fields retain their values. I
 
 ## Controls
 
-- Running profiles offer Stop, Restart and Run command. Stopped profiles offer Start, Edit and start, and Delete. Transitional states are read-only. Start and stop use `colima start --profile NAME` and `colima stop --profile NAME`. Restart uses Colima's restart subcommand. Normal stops are graceful. Colima may activate a context on startup according to its configuration.
+- Running profiles offer Stop, Restart and Run command. For stopped profiles, use the top-level start action or open settings to edit or delete. Transitional states are read-only. Start and stop use `colima start --profile NAME` and `colima stop --profile NAME`. Restart uses Colima's restart subcommand. Normal stops are graceful. Colima may activate a context on startup according to its configuration.
 - Editing a stopped VM applies only nonempty changes, then starts it. On Apple silicon with macOS 27 or newer, new profiles default to VZ with Linux x86_64 translation. On macOS 13–26 creation offers a choice. Starting an existing profile respects its saved options. For an existing stopped VZ profile use Diagnostics. Delete asks for confirmation before `colima delete --profile NAME --force`. It does not request `--data`. Back up important data first.
 - Run command uses `colima ssh --profile NAME -- PROGRAM ARG...`. Use quotes around arguments with spaces. No interactive terminal. Output is limited to 1800 characters.
 - Docker operations explicitly select the standard context `colima` for default and `colima-NAME` for others. Check `docker context ls` if a profile is missing its expected context. Custom contexts are not inferred. A Docker failure leaves VM controls available. Set `COLIMA_XBAR_DOCKER=0` in the plugin environment to skip all Docker polling.
@@ -65,7 +75,7 @@ If another action holds the lock, check the action name, PID and start time in t
 
 ## Verification
 
-Run `make test` for offline tests. Run `./colima-plugin` to inspect the actual menu without starting anything. On a work Mac, use a disposable profile for the first Start → Stop → Start → Restart check. Verify its state in `colima list` and compare containers with `docker --context colima-NAME ps -a`. Cancel Delete and confirm the profile remains. Do not interrupt active workloads for testing.
+Run `make test` for offline tests. Run `./colima-plugin.py` to inspect the actual menu without starting anything. On a work Mac, use a disposable profile for the first Start → Stop → Start → Restart check. Verify its state in `colima list` and compare containers with `docker --context colima-NAME ps -a`. Cancel Delete and confirm the profile remains. Do not interrupt active workloads for testing.
 
 ## Upstream
 
