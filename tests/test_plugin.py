@@ -658,6 +658,8 @@ class TestPlugin(unittest.TestCase):
                 self.assertIn("work · 设置与诊断 | fold=true", stopped)
                 self.assertIn("Colima · work · 运行中 | fold=true", running)
                 self.assertIn("--停止 |", running)
+                self.assertIn("--存储 | sfimage=internaldrive fold=true", running)
+                self.assertIn("--诊断 | sfimage=stethoscope fold=true", stopped)
                 self.assertIn("--容器（0/0 运行中） | sfimage=cube\n", empty)
                 for menu in (stopped, running, empty):
                     lines = menu.splitlines()
@@ -665,7 +667,9 @@ class TestPlugin(unittest.TestCase):
                         if not parent.strip("-") or not child.strip("-"):
                             continue
                         if indent(child) > indent(parent):
-                            self.assertTrue(parent.endswith(" | fold=true"), parent)
+                            self.assertIn(
+                                "fold=true", parent.partition("|")[2].split(), parent
+                            )
 
     def test_native_submenus_and_manual_fold(self):
         self.run_cmd.return_value = json.dumps(STOP)
