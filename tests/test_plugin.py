@@ -83,17 +83,15 @@ class TestPlugin(unittest.TestCase):
         menu = self.invoke()
         self.click(next(s for s in menu.splitlines() if "--简体中文 |" in s))
         chinese = self.invoke()
-        self.assertIn("work · 设置与诊断", chinese)
+        self.assertIn("Colima (work) · 已停止", chinese)
         self.assertIn("--✓ 简体中文", chinese)
-        line = next(
-            s for s in chinese.splitlines() if s.startswith("启动 Colima · work |")
-        )
+        line = next(s for s in chinese.splitlines() if s.startswith("--启动 |"))
         self.run_cmd.side_effect = [json.dumps(STOP), "", json.dumps(UP)]
         self.click(line)
         self.assertEqual(self.run_cmd.call_args_list[-2].args[1], "start")
         self.run_cmd.side_effect = None
         self.click(next(s for s in chinese.splitlines() if "--English |" in s))
-        self.assertIn("Start Colima · work |", self.invoke())
+        self.assertIn("--Start |", self.invoke())
         self.assertEqual(plugin.read_language(), "en")
 
     def test_system_language_and_override(self):
@@ -138,11 +136,7 @@ class TestPlugin(unittest.TestCase):
                 state = json.dumps(before)
                 self.run_cmd.side_effect = [state, "", ""]
                 lines = self.invoke().splitlines()
-                prefix = (
-                    "Start Colima · work "
-                    if verb == "start"
-                    else "--" + verb.title() + " "
-                )
+                prefix = "--" + verb.title() + " "
                 line = next(s for s in lines if s.startswith(prefix))
                 self.run_cmd.reset_mock()
                 self.run_cmd.side_effect = [state, "", json.dumps(after)]
@@ -352,7 +346,7 @@ class TestPlugin(unittest.TestCase):
         self.assertEqual(menu.count("Open plugin log folder"), 1)
         self.assertNotIn("Show Colima logs", menu)
         lines = menu.splitlines()
-        for header in ("Apple Container · Running", "Colima · work · Running"):
+        for header in ("Apple Container · Running", "Colima (work) · Running"):
             children = []
             for line in lines[lines.index(header) + 1 :]:
                 if not line.startswith("--") or line == "---":
@@ -368,7 +362,7 @@ class TestPlugin(unittest.TestCase):
                 ],
             )
             if header.startswith("Apple"):
-                self.assertEqual(children[3:], ["Stop Apple Container…"])
+                self.assertEqual(children[3:], ["System tools", "Stop…"])
             else:
                 self.assertEqual(children[3:], ["Profile tools", "Restart", "Stop"])
         self.assertEqual(menu.count("----Disk usage… |"), 2)
@@ -416,7 +410,7 @@ class TestPlugin(unittest.TestCase):
         menu = self.invoke()
         self.assertNotIn("Colima", menu)
         self.run_cmd.assert_called_once_with(*plugin.APPLE_STATUS, timeout=12)
-        self.click(next(x for x in menu.splitlines() if x.startswith("Start Apple")))
+        self.click(next(x for x in menu.splitlines() if x.startswith("--Start |")))
         self.assertEqual(
             self.run_cmd.call_args_list[1],
             call(
@@ -483,7 +477,7 @@ class TestPlugin(unittest.TestCase):
             json.dumps(STOP),
         ]
         menu = self.invoke()
-        self.assertIn("Start Colima · work |", menu)
+        self.assertIn("--Start |", menu)
         self.assertNotIn("| bash=invalid", menu)
         self.run_cmd.side_effect = [
             '{"status":"running"}',
@@ -493,7 +487,8 @@ class TestPlugin(unittest.TestCase):
         ]
         menu = self.invoke()
         self.assertIn("----redis:7", menu)
-        self.assertIn("Colima · broken", menu)
+        self.assertIn("Colima · Unknown", menu)
+        self.assertIn("--broken |", menu)
 
     def test_apple_confirm_and_cancel(self):
         self.run_cmd.return_value = '{"status":"running"}'
@@ -593,7 +588,7 @@ class TestPlugin(unittest.TestCase):
     def test_stopped_polls_only_colima(self):
         self.run_cmd.return_value = json.dumps(STOP)
         menu = self.invoke()
-        self.assertIn("Start Colima · work |", menu)
+        self.assertIn("--Start |", menu)
         self.assertNotIn("Images", menu)
         self.assertEqual(self.run_cmd.call_args_list, [LIST])
 
@@ -655,8 +650,12 @@ class TestPlugin(unittest.TestCase):
                 ]
                 stopped, running, empty, again = [self.invoke() for _ in range(4)]
                 self.assertEqual(stopped, again)
-                self.assertIn("work · 设置与诊断 | fold=true", stopped)
-                self.assertIn("Colima · work · 运行中 | fold=true", running)
+                self.assertIn(
+                    "Colima (work) · 已停止 | sfimage=circle fold=true", stopped
+                )
+                self.assertIn(
+                    "Colima (work) · 运行中 | sfimage=circle.fill fold=true", running
+                )
                 self.assertIn("--停止 |", running)
                 self.assertIn("--存储 | sfimage=internaldrive fold=true", running)
                 self.assertIn("--诊断 | sfimage=stethoscope fold=true", stopped)
@@ -678,7 +677,7 @@ class TestPlugin(unittest.TestCase):
                 self.assertNotIn("fold=true", self.invoke())
                 self.script = self.script.replace(".30s.", ".30s.fold.")
                 self.assertIn(
-                    "work · Settings and diagnostics | fold=true", self.invoke()
+                    "Colima (work) · Stopped | sfimage=circle fold=true", self.invoke()
                 )
             with patch.object(plugin, "IN_SWIFTBAR", False):
                 self.assertNotIn("fold=true", self.invoke())
@@ -700,7 +699,7 @@ class TestPlugin(unittest.TestCase):
         self.run_cmd.side_effect = ['{"status":"unregistered"}', "[]"]
         with patch.object(plugin, "IN_SWIFTBAR", True):
             menu = self.invoke()
-            self.assertIn("Start Apple Container | sfimage=play ", menu)
+            self.assertIn("--Start | sfimage=play ", menu)
             create = next(
                 row
                 for row in menu.splitlines()
@@ -760,7 +759,7 @@ class TestPlugin(unittest.TestCase):
         self.assertIn("Apple Container · 运行中", menu)
         self.assertIn("\n创建并启动 Colima 实例… |", menu)
         self.assertEqual(menu.count("--vm-action param4=create"), 1)
-        self.assertNotIn("启动 Colima · default", menu)
+        self.assertNotIn("Colima (default)", menu)
 
     def test_empty_menu_is_neutral(self):
         self.run_cmd.return_value = ""
@@ -897,15 +896,74 @@ class TestPlugin(unittest.TestCase):
             with patch.object(plugin, "IN_SWIFTBAR", True):
                 menu = self.invoke()
             self.assertTrue(menu.startswith("Starting… | sfimage=hourglass"))
-            self.assertIn("work · Starting", menu)
+            self.assertIn("Colima (work) · Starting", menu)
             self.assertNotIn("--vm-action start ", menu)
             self.assertNotIn("--vm-action delete ", menu)
             self.run_cmd.assert_called_once_with("colima", "list", "--json")
 
+    def test_both_starting_menus_have_logs_and_refresh(self):
+        self.installed.side_effect = lambda _: True
+        self.run_cmd.return_value = json.dumps(STOP)
+        with (
+            patch.object(plugin, "apple_phase", return_value="Starting"),
+            patch.object(plugin, "active_phases", return_value={"work": "Starting"}),
+            patch.object(plugin, "IN_SWIFTBAR", True),
+            patch.dict(os.environ, SWIFTBAR_VERSION="2.1.2"),
+        ):
+            menu = self.invoke()
+        lines = menu.splitlines()
+        for name in ("Apple Container", "Colima (work)"):
+            row = lines.index(name + " · Starting… | sfimage=hourglass")
+            self.assertIn("log", lines[row + 1].lower())
+            self.assertEqual(lines[row + 2], "--Refresh status | refresh=true")
+            self.assertFalse(
+                lines[row + 3].startswith("--") and lines[row + 3] != "---"
+            )
+        self.run_cmd.assert_called_once_with("colima", "list", "--json")
+        with patch.object(plugin, "terminal") as term:
+            self.click(
+                next(line for line in lines if line.startswith("--View system logs"))
+            )
+            term.assert_called_once_with(
+                "container", "system", "logs", "--last", "5m", "--follow"
+            )
+        log = plugin.lima_path("work")
+        log.parent.mkdir(parents=True, exist_ok=True)
+        log.touch()
+        self.click(next(line for line in lines if line.startswith("--Lima host log")))
+        self.run_cmd.assert_called_with("/usr/bin/open", "-t", str(log))
+
+    def test_apple_keeps_one_group_across_state_changes(self):
+        self.installed.side_effect = lambda exe: exe == "container"
+        self.run_cmd.side_effect = [
+            '{"status":"unregistered"}',
+            '{"status":"running"}',
+            "[]",
+            "",
+            '{"status":"not running"}',
+        ]
+        with (
+            patch.object(
+                plugin, "apple_phase", side_effect=["", "Starting", "", "Stopping", ""]
+            ),
+            patch.object(plugin, "IN_SWIFTBAR", True),
+            patch.dict(os.environ, SWIFTBAR_VERSION="2.1.0"),
+        ):
+            for phase in ("Stopped", "Starting", "Running", "Stopping", "Stopped"):
+                menu = self.invoke()
+                self.assertEqual(menu.count("Apple Container · "), 1)
+                parent = menu.splitlines()[2]
+                self.assertTrue(parent.startswith("Apple Container · " + phase))
+                self.assertIn("fold=true", parent)
+                if phase in ("Starting", "Stopping"):
+                    self.assertNotIn("system-start", menu)
+                    self.assertNotIn("system-stop", menu)
+                    self.assertIn("--Refresh status |", menu)
+
     def test_progress_before_new_vm_is_listed(self):
         with patch.object(plugin, "active_phases", return_value={"fresh": "Starting"}):
             self.run_cmd.side_effect = plugin.Error("temporarily unavailable")
-            self.assertIn("fresh · Starting", self.invoke())
+            self.assertIn("Colima (fresh) · Starting", self.invoke())
 
     def test_swiftbar_refresh_by_name(self):
         with (

@@ -5,7 +5,7 @@
 # Copyright 2021-2024, Joe Block <jpb@unixorn.net>
 #
 # <xbar.title>Container Control</xbar.title>
-# <xbar.version>v3.0.3</xbar.version>
+# <xbar.version>v3.1.0</xbar.version>
 # <xbar.author>deepjia, Joe Block</xbar.author>
 # <xbar.author.github>deepjia,unixorn</xbar.author.github>
 # <xbar.desc>Manage Apple Container and Colima</xbar.desc>
@@ -33,11 +33,15 @@ import subprocess  # nosec B404
 import sys
 import time
 
-VERSION = "3.0.3"
+VERSION = "3.1.0"
 IN_SWIFTBAR = "SWIFTBAR" in os.environ
 
 # Let the host choose the foreground in both light and dark mode.
 SYMBOLS = {
+    "running": "sfimage=circle.fill",
+    "stopped": "sfimage=circle",
+    "pending": "sfimage=hourglass",
+    "unknown": "sfimage=questionmark.circle",
     "create": "sfimage=plus.circle",
     "containers": "sfimage=cube",
     "images": "sfimage=square.stack",
@@ -119,6 +123,8 @@ LABELS = {
     "not installed": "未安装",
     "Starting": "启动中",
     "Pulling": "拉取中",
+    "Starting container": "正在启动容器",
+    "Stopping container": "正在停止容器",
     "Start": "启动",
     "Stop": "停止",
     "Restart": "重启",
@@ -1306,6 +1312,8 @@ APPLE_STATUS = ("container", "system", "status", "--format", "json")
 APPLE_ACTIONS = (
     "system-start",
     "system-stop",
+    "system-logs",
+    "system-version",
     "start",
     "stop",
     "delete",
@@ -1418,28 +1426,47 @@ def inventory_menu(style, vm=None):
             button(label, 2, vm, "--tool", action)
 
 
-def apple_menu(running, style):
-    if not running:
+def backend_group(title, status, style, pending=False):
+    # Every state owns a submenu, including transient and failed states.
+    key = "pending" if pending else status.lower()
+    icon = style.get(key if key in ("pending", "running", "stopped") else "unknown", "")
+    suffix = "…" if pending else ""
+    group(f"{title} · {localized(status)}{suffix}", icon=icon)
+
+
+def status_actions(vm=None):
+    if vm is None:
+        apple_button(choose("View system logs", "查看系统日志"), "system-logs")
+    else:
+        button("Lima host log", 1, vm, "--diagnostic", "lima-log")
+    print(choose("--Refresh status", "--刷新状态") + " | refresh=true")
+
+
+def apple_menu(running, style, pending="", error=""):
+    status = pending or ("Unknown" if error else "Running" if running else "Stopped")
+    backend_group("Apple Container", status, style, bool(pending))
+    if pending or error:
+        if error:
+            print(f"--{error} | color=orange")
+        status_actions()
+        return
+    if running:
+        inventory_menu(style)
+    else:
+        button("Start", 1, None, "--apple", "system-start", icon=style.get("start", ""))
+    group(choose("--System tools", "--系统工具"), icon=style.get("tools", ""))
+    apple_button(choose("Version", "版本信息"), "system-version", depth=2)
+    apple_button(choose("View system logs", "查看系统日志"), "system-logs", depth=2)
+    if running:
+        print("-----")
         button(
-            choose("Start Apple Container", "启动 Apple Container"),
-            0,
+            choose("Stop…", "停止…"),
+            1,
             None,
             "--apple",
-            "system-start",
-            icon=style.get("start", ""),
+            "system-stop",
+            icon=style.get("stop", ""),
         )
-        return
-    group("Apple Container · " + localized("Running"))
-    inventory_menu(style)
-    print("-----")
-    button(
-        choose("Stop Apple Container…", "停止 Apple Container…"),
-        1,
-        None,
-        "--apple",
-        "system-stop",
-        icon=style.get("stop", ""),
-    )
 
 
 def apple_run_image(ref):
@@ -1462,7 +1489,7 @@ def apple_run_image(ref):
             "Use host:guest ports (1–65535), or leave blank.",
             "请填写本机端口:容器端口（1–65535），或留空。",
         )
-    apple_change("Starting", "run", "--detach", *options, ref)
+    apple_change("Starting container", "run", "--detach", *options, ref)
 
 
 def apple_lock_path():
@@ -1476,7 +1503,13 @@ def apple_phase():
                 fcntl.flock(lock, fcntl.LOCK_SH | fcntl.LOCK_NB)
             except BlockingIOError:
                 phase = lock.read(20)
-                if phase in ("Starting", "Stopping", "Pulling"):
+                if phase in (
+                    "Starting",
+                    "Stopping",
+                    "Pulling",
+                    "Starting container",
+                    "Stopping container",
+                ):
                     return phase
     except OSError:
         pass
@@ -1513,6 +1546,10 @@ def apple_change(phase, *args, timeout=600):
 
 
 def apple_action(action, target):
+    if action == "system-logs":
+        return terminal("container", "system", "logs", "--last", "5m", "--follow")
+    if action == "system-version":
+        return report(run("container", "system", "version"), alert=True)
     if action == "system-start":
         apple_change("Starting", "system", "start", "--enable-kernel-install")
         if not apple_running():
@@ -1586,7 +1623,7 @@ def apple_action(action, target):
     if action == "delete":
         return apple_command("delete", target, timeout=180)
     if action in ("start", "stop"):
-        phase = "Starting" if action == "start" else "Stopping"
+        phase = "Starting container" if action == "start" else "Stopping container"
         return apple_change(phase, action, target, timeout=180)
     raise Error(choose("Unknown action.", "未知操作。"))
 
@@ -1656,7 +1693,7 @@ def menu():
         if style:
             print(title + "… | sfimage=hourglass")
         else:
-            print(("Containers " if pending else "Colima ") + title + "…")
+            print("Containers " + title + "…")
     else:
         print(
             menu_title(
@@ -1666,29 +1703,17 @@ def menu():
         )
     print("---")
     if apple:
-        if pending:
-            print("Apple Container · " + localized(pending) + "…")
-        elif apple_error:
-            print(f"Apple Container · {apple_error} | color=orange")
-        else:
-            apple_menu(running, style)
-    if apple and colima:
-        print("---")
-    if colima_error:
-        print(f"Colima · {colima_error} | color=orange")
+        apple_menu(running, style, pending, apple_error)
+    if colima_error and not data:
+        backend_group("Colima", "Unknown", style)
+        print(f"--{colima_error} | color=orange")
+        print(choose("--Refresh status", "--刷新状态") + " | refresh=true")
     for vm, item in sorted(data.items()):
         status = state(item)
-        title = f"Colima · {vm}"
-        if status == "stopped":
-            caption = choose(f"Start {title}", f"启动 {title}")
-            button(caption, 0, vm, "--vm-action", "start", icon=style.get("start", ""))
-            group(
-                choose(f"{title} · Settings and diagnostics", f"{title} · 设置与诊断")
-            )
-        else:
-            group(f"{title} · {localized(status.title())}")
-        if status.title() in PHASES.values():
-            print("--" + localized(status.title()) + "…")
+        changing = status.title() in PHASES.values()
+        backend_group(f"Colima ({vm})", status.title(), style, changing)
+        if changing:
+            status_actions(vm)
             continue
         if status != "running":
             invalidate(vm)
@@ -1700,6 +1725,7 @@ def menu():
         if docker_menu:
             inventory_menu(style, vm)
         if status == "stopped":
+            button("Start", 1, vm, "--vm-action", "start", icon=style.get("start", ""))
             button(
                 "Edit and start…",
                 1,
@@ -1731,6 +1757,8 @@ def menu():
                 icon=style.get("delete", ""),
             )
     if colima:
+        if apple or data or colima_error:
+            print("---")
         button(
             "Create and start Colima profile…",
             0,

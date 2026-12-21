@@ -1,3 +1,8 @@
+# Container Control 3.1.0
+
+- Keep one expandable menu per Apple service or Colima profile. Place Start inside stopped menus and keep log access and manual refresh available during transitions.
+- Add Apple system logs and version information. Distinguish starting a container from starting the service.
+
 # Container Control 3.0.3
 
 - Add a SwiftBar plus icon for creating profiles. Group disk actions under Storage and move Colima details, commands and diagnostics into Profile tools.
