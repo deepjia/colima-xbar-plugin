@@ -247,13 +247,37 @@ class TestPlugin(unittest.TestCase):
         self.vm("edit")
         self.assertEqual(self.run_cmd.call_args_list, [LIST])
 
+    def test_duplicate_before_sizing(self):
+        self.run_cmd.return_value = json.dumps([STOP, dict(UP, name="work-2")])
+        self.ask.side_effect = ["Work", "Work-3", plugin.Cancelled()]
+        self.vm("create")
+        self.assertIn("already in use", self.ask.call_args_list[1].args[0])
+        self.assertEqual(self.ask.call_args_list[1].args[1], "Work-3")
+        self.assertIn("CPU cores", self.ask.call_args.args[0])
+        self.assertEqual(self.run_cmd.call_args_list, [LIST, LIST])
+
+    def test_blank_name_checks_default(self):
+        self.run_cmd.return_value = json.dumps(OTHER)
+        self.ask.side_effect = ["", plugin.Cancelled()]
+        self.vm("create")
+        self.assertEqual(self.ask.call_args.args[1], "default-2")
+        self.assertEqual(self.run_cmd.call_args_list, [LIST])
+
+    def test_name_taken_during_configuration(self):
+        self.mock(patch.object(plugin, "translation_default", return_value=None))
+        self.run_cmd.side_effect = ["", json.dumps(STOP)]
+        self.ask.side_effect = ["work", "", "", ""]
+        self.vm("create", code=1)
+        self.assertIn("already exists", self.report.call_args.args[0])
+        self.assertEqual(self.run_cmd.call_args_list, [LIST, LIST])
+
     def test_create(self):
-        self.run_cmd.side_effect = ["on", "", "", "", json.dumps(UP)]
+        self.run_cmd.side_effect = ["", "on", "", "", "", json.dumps(UP)]
         self.ask.side_effect = ["work", "", "", ""]
         self.mock(patch.object(plugin, "translation_default", return_value=True))
         self.vm("create")
-        self.assertEqual(self.run_cmd.call_args_list[0].args[-1], "Enable")
-        self.assertIn("--vz-rosetta", self.run_cmd.call_args_list[3].args)
+        self.assertEqual(self.run_cmd.call_args_list[1].args[-1], "Enable")
+        self.assertIn("--vz-rosetta", self.run_cmd.call_args_list[4].args)
 
     def test_expand_requires_confirmation(self):
         self.run_cmd.return_value = json.dumps(dict(STOP, disk=40 * 2**30))
@@ -289,16 +313,16 @@ class TestPlugin(unittest.TestCase):
     def test_translation_opt_out(self):
         self.mock(patch.object(plugin, "translation_default", return_value=True))
         self.ask.side_effect = ["bad name", "work", "", "", ""]
-        self.run_cmd.return_value = "off"
+        self.run_cmd.side_effect = ["", "off"]
         self.assertEqual(plugin.configure("work"), ("work", ["--vz-rosetta=false"]))
 
     def test_cancel_translation(self):
         self.mock(patch.object(plugin, "translation_default", return_value=False))
         self.ask.side_effect = ["work", "", "", ""]
-        self.run_cmd.return_value = "cancel"
+        self.run_cmd.side_effect = ["", "cancel"]
         self.vm("create")
         self.assertEqual(self.run_cmd.call_args.args[-1], "Disable")
-        self.assertEqual(self.run_cmd.call_count, 1)
+        self.assertEqual(self.run_cmd.call_count, 2)
 
     def test_failure(self):
         self.run_cmd.side_effect = [json.dumps(UP), plugin.Error("stop failed")]
@@ -710,6 +734,24 @@ class TestPlugin(unittest.TestCase):
             self.click(create)
             self.ask.assert_called_once_with("Profile name", "default")
 
+    def test_empty_docker_on_nonempty_vm(self):
+        categories = ["Images", "Containers", "Local Volumes", "Build Cache"]
+        raw = "\n".join(
+            json.dumps(dict(Type=k, TotalCount="0", Size="0B", Reclaimable="0B"))
+            for k in categories
+        )
+        self.run_cmd.side_effect = ["/dev/vda 2097152 1048576 1048576 50% /", raw]
+        with patch.object(plugin, "CHINESE", True):
+            result = plugin.storage_summary("default")
+        self.assertIn("1 GiB / 2 GiB", result)
+        self.assertIn("暂无镜像", result)
+        self.assertNotIn("0B", result)
+
+    def test_missing_storage_is_not_zero(self):
+        self.run_cmd.side_effect = ["", "[]"]
+        with self.assertRaises(plugin.Error):
+            plugin.storage_summary("work")
+
     def test_storage_routes_to_selected_backend(self):
         self.installed.side_effect = lambda _: True
         active = '{"status":"running"}'
@@ -721,21 +763,37 @@ class TestPlugin(unittest.TestCase):
             "[]",
             "",
             active,
-            "usage",
+            json.dumps(
+                {
+                    key: dict(total=1, sizeInBytes=1024, reclaimable=0)
+                    for key in ("images", "containers", "volumes")
+                }
+            ),
             json.dumps(UP),
-            "usage",
+            plugin.Error("ssh unavailable"),
+            json.dumps(
+                dict(Type="Images", TotalCount="2", Size="4MB", Reclaimable="1MB (25%)")
+            ),
         ]
         with patch.object(plugin, "IN_SWIFTBAR", True):
             menu = self.invoke()
         self.assertEqual(menu.count("--Storage | sfimage=internaldrive"), 2)
         disk = [row for row in menu.splitlines() if row.startswith("----Disk usage… |")]
         self.click(disk[0])
-        self.assertEqual(self.run_cmd.call_args.args, ("container", "system", "df"))
+        self.assertEqual(
+            self.run_cmd.call_args.args,
+            ("container", "system", "df", "--format", "json"),
+        )
+        self.assertIn("Volumes × 1 · 1 KiB", self.report.call_args.args[0])
         self.click(disk[1])
         self.assertEqual(
             self.run_cmd.call_args.args,
-            ("docker", "--context", "colima-work", "system", "df"),
+            ("docker", "--context", "colima-work", "system", "df", "--format", "json"),
         )
+        message = self.report.call_args.args[0]
+        self.assertIn("VM usage unavailable", message)
+        self.assertIn("Images × 2 · 4MB", message)
+        self.assertIn("Reclaimable: 1MB", message)
 
     def test_first_colima_profile_is_visible_and_clickable(self):
         self.run_cmd.return_value = "[]"
