@@ -5,7 +5,7 @@
 # Copyright 2021-2024, Joe Block <jpb@unixorn.net>
 #
 # <xbar.title>Container Control</xbar.title>
-# <xbar.version>v3.1.0</xbar.version>
+# <xbar.version>v3.1.1</xbar.version>
 # <xbar.author>deepjia, Joe Block</xbar.author>
 # <xbar.author.github>deepjia,unixorn</xbar.author.github>
 # <xbar.desc>Manage Apple Container and Colima</xbar.desc>
@@ -33,7 +33,7 @@ import subprocess  # nosec B404
 import sys
 import time
 
-VERSION = "3.1.0"
+VERSION = "3.1.1"
 IN_SWIFTBAR = "SWIFTBAR" in os.environ
 
 # Let the host choose the foreground in both light and dark mode.
@@ -620,7 +620,7 @@ def dialog(message, initial=None):
 
 def report(message, alert=False):
     verb = (
-        'display alert "Colima" message (item 1 of argv)'
+        'display alert "Container Control" message (item 1 of argv)'
         if alert
         else 'display notification (item 1 of argv) with title "Colima"'
     )
@@ -672,15 +672,31 @@ def choose_translation(default):
     return result == "on"
 
 
+def taken_names(data):
+    return {name.casefold() for name in (*data, *active_phases())}
+
+
 def ask_name(vm):
     title = choose("Profile name", "实例名称")
     prompt = title
     while True:
         raw = dialog(prompt, vm)
         try:
-            return profile(raw or "default")
+            name = profile(raw or "default")
         except Error as exc:
             prompt = f"{exc}\n{title}"
+            continue
+        taken = taken_names(instances())
+        if name.casefold() not in taken:
+            return name
+        prompt = choose(
+            f"“{name}” is already in use. Choose another profile name.",
+            f"实例名“{name}”已被占用，请换个名称。",
+        )
+        suffix = 2
+        while f"{name}-{suffix}".casefold() in taken:
+            suffix += 1
+        vm = f"{name}-{suffix}"
 
 
 def ask_resource(field, title, initial, creating, disk_bytes):
@@ -879,6 +895,118 @@ def clean_dangling(vm):
     )
 
 
+def byte_size(value):
+    if not isinstance(value, int) or value < 0:
+        raise ValueError
+    for unit in ("B", "KiB", "MiB", "GiB"):
+        if value < 1024:
+            break
+        value /= 1024
+    else:
+        unit = "TiB"
+    return f"{value:.2f}".rstrip("0").rstrip(".") + f" {unit}"
+
+
+def guest_storage(vm):
+    mounts = {
+        "/": choose("VM root", "虚拟机根分区"),
+        f"/mnt/lima-{context(vm)}": choose("VM data disk", "虚拟机数据盘"),
+        "/var/lib/docker": choose("Docker filesystem", "Docker 文件系统"),
+    }
+    try:
+        raw = run("colima", "ssh", "--profile", vm, "--", "df", "-kP", timeout=5)
+    except Error:
+        raw = ""
+    lines = []
+    seen = set()
+    for line in raw.splitlines():
+        fields = line.split()
+        if len(fields) != 6 or fields[-1] not in mounts or fields[0] in seen:
+            continue
+        try:
+            total, used = (int(x) * 1024 for x in fields[1:3])
+            if not 0 <= used <= total or not total:
+                continue
+        except ValueError:
+            continue
+        seen.add(fields[0])
+        lines.extend([mounts[fields[-1]], f"{byte_size(used)} / {byte_size(total)}"])
+    return lines or [choose("VM usage unavailable", "虚拟机文件系统用量暂不可用")]
+
+
+def storage_summary(vm=None):
+    labels = {
+        "Images": choose("Images", "镜像"),
+        "Containers": choose("Containers", "容器"),
+        "Local Volumes": choose("Volumes", "数据卷"),
+        "Build Cache": choose("Build cache", "构建缓存"),
+    }
+    args = ("system", "df", "--format", "json")
+    if vm:
+        lines = [
+            f"Colima ({vm})",
+            *guest_storage(vm),
+            "",
+            choose("Docker resources", "Docker 资源"),
+        ]
+        raw = docker(vm, *args, timeout=30)
+    else:
+        lines = ["Apple Container"]
+        raw = run("container", *args, timeout=30)
+    try:
+        if vm:
+            records = {
+                r["Type"]: (int(r["TotalCount"]), r["Size"], r["Reclaimable"])
+                for r in rows(raw)
+            }
+        else:
+            data = json.loads(raw)
+            records = {}
+            for key, label in (
+                ("images", "Images"),
+                ("containers", "Containers"),
+                ("volumes", "Local Volumes"),
+            ):
+                row = data[key]
+                records[label] = (
+                    int(row["total"]),
+                    byte_size(row["sizeInBytes"]),
+                    byte_size(row["reclaimable"]),
+                )
+        if not records:
+            raise ValueError
+        details = []
+        for kind, (count, size, free) in records.items():
+            if count < 0 or not isinstance(size, str) or not isinstance(free, str):
+                raise ValueError
+            if count == 0 and size in ("0 B", "0B"):
+                continue
+            details.append(f"{labels.get(kind, kind)} × {count} · {size}")
+            reclaim = free.partition(" (")[0]
+            if reclaim not in ("0 B", "0B", ""):
+                details.append(
+                    choose(f"  Reclaimable: {reclaim}", f"  可回收 {reclaim}")
+                )
+    except (KeyError, TypeError, ValueError) as exc:
+        raise Error(choose("Invalid disk usage data.", "无法解析磁盘用量。")) from exc
+    if not details:
+        expected = set(labels) if vm else set(labels) - {"Build Cache"}
+        if not expected.issubset(records):
+            details.append(choose("Incomplete usage data", "用量数据不完整"))
+        elif vm:
+            details.append(
+                choose(
+                    "No images, containers, volumes or build cache.",
+                    "暂无镜像、容器、数据卷或构建缓存。",
+                )
+            )
+        else:
+            details.append(
+                choose("No images, containers or volumes.", "暂无镜像、容器或数据卷。")
+            )
+    return "\n".join(lines + details)
+
+
 def tools_action(vm, cli):
     task = cli.tool
     if task == "prune":
@@ -886,7 +1014,7 @@ def tools_action(vm, cli):
     if task == "refresh":
         return
     if task == "disk":
-        report(f"{context(vm)}\n" + docker(vm, "system", "df", timeout=30), alert=True)
+        report(storage_summary(vm), alert=True)
         return
     if task == "ssh":
         return terminal("colima", "ssh", "--profile", vm)
@@ -1019,9 +1147,10 @@ def operate(cli):
         )
         lock.write(f"{label} (PID {os.getpid()}, since {time.strftime('%H:%M:%S')})")
         lock.flush()
-        item = instances().get(vm)
+        data = instances()
+        item = data.get(vm)
         if action == "create":
-            if item is not None:
+            if vm.casefold() in taken_names(data):
                 raise Error(choose(f"{vm} already exists.", f"实例 {vm} 已存在。"))
         elif item is None:
             raise Error(
@@ -1109,10 +1238,17 @@ def operate(cli):
             flags = [
                 "--force"
             ]  # Replace Colima's interactive prompt only after confirmation.
-        if (
-            cli.vm_action
-            in ("create", "edit", "delete", "enable", "disable", "keep-root")
-            and instances().get(vm) != item
+        if cli.vm_action in (
+            "create",
+            "edit",
+            "delete",
+            "enable",
+            "disable",
+            "keep-root",
+        ) and (
+            vm.casefold() in taken_names(instances())
+            if action == "create"
+            else instances().get(vm) != item
         ):
             raise Error(
                 choose(
@@ -1577,7 +1713,7 @@ def apple_action(action, target):
             )
         return
     if action == "usage":
-        report(run("container", "system", "df", timeout=30), alert=True)
+        report(storage_summary(), alert=True)
         return
     if action == "prune":
         dialog(

@@ -59,7 +59,9 @@ Apple Container and Colima have separate images, containers and storage. The cub
 | Images | Pull, inspect, copy a reference or remove an image. **Reload images** bypasses the two-minute cache. |
 | Clean dangling images | Preview candidates and confirm before running `docker image prune --force` for this profile. |
 
-Choose **Create and start Colima profile…** from the main menu. The plugin asks for CPU, memory and disk in sequence. Leave a prompt blank for the Colima default. To resize, stop the VM and choose **Edit and start…**. **An expanded data disk cannot shrink in place.**
+Choose **Create and start Colima profile…** from the main menu. The plugin checks the name and suggests a free name if already taken. It then asks for CPU, memory and disk in sequence. Leave a prompt blank for the Colima default. To resize, stop the VM and choose **Edit and start…**. **An expanded data disk cannot shrink in place.**
+
+**Storage → Disk usage** shows used and total space inside the VM, followed by Docker resources. A new VM uses disk space even when Docker is empty. These figures overlap and do not measure the space occupied on your Mac.
 
 ## Language and appearance
 

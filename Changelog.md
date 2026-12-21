@@ -1,3 +1,8 @@
+# Container Control 3.1.1
+
+- Check Colima names before sizing and suggest an unused name on conflicts.
+- Show VM filesystem usage separately from Docker data. Use compact summaries for both Docker and Apple Container.
+
 # Container Control 3.1.0
 
 - Keep one expandable menu per Apple service or Colima profile. Place Start inside stopped menus and keep log access and manual refresh available during transitions.
