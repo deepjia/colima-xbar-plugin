@@ -31,17 +31,21 @@ Move the old `colima-plugin.30s.py` out of the plugin folder when upgrading. If 
 
 ## Menu
 
-Both backends start with **Containers**, **Images** and **Storage**. Open **Storage** for disk usage and dangling image cleanup. Each running Colima profile also has **Profile tools** for resources, Docker context, SSH, commands and diagnostics. Restart and stop are below the divider.
+Apple Container and each Colima profile keep one expandable row as their state changes. Choose **Start** under a stopped row. During startup or shutdown, open the backend log or refresh the status. The Lima host log may take a moment to appear on first start.
+
+Running Docker and Apple Container menus start with **Containers**, **Images** and **Storage**. Open **Storage** for disk usage and dangling image cleanup. Each running Colima profile also has **Profile tools** for resources, Docker context, SSH, commands and diagnostics. Restart and stop are below the divider.
 
 **Open plugin log folder** opens `~/Library/Logs/ContainerControl/`. The `Colima` folder contains VM logs by profile. The `AppleContainer` folder records changes made through the plugin. Container output is available from each container’s Logs action.
 
 ## Apple Container
 
-Click **Start Apple Container** to start services and install the default kernel if needed. Stopping the service also stops its containers. The plugin asks first.
+Choose **Apple Container → Start** to start services and install the default kernel if needed. Stopping the service also stops its containers. The plugin asks first.
 
 - **Images → Pull new image…** downloads an image. Select an image and choose **Run detached…** to run it with its default command. Optionally enter a TCP mapping such as `8080:80` for local access only.
 - **Containers** offers start, stop, logs, shell, inspection and removal of stopped containers. Logs and shells open in Terminal.
 - **Disk usage** runs `container system df`. **Clean dangling images** asks before running `container image prune` without `--all`.
+
+**System tools** shows version information and opens the last five minutes of system logs in Terminal, following new entries until you press Ctrl+C.
 
 Apple Container and Colima have separate images, containers and storage. The cube fills when either the Apple service or a Colima VM is running.
 
@@ -49,7 +53,7 @@ Apple Container and Colima have separate images, containers and storage. The cub
 
 | Where | Actions |
 | --- | --- |
-| Stopped | Click **Start Colima · default** directly or open **Colima · default · Settings and diagnostics** to edit resources or troubleshoot startup. |
+| Stopped | Expand **Colima (default) · Stopped** to start, edit, diagnose or delete the profile. |
 | Running | Stop, restart, open SSH or run a command. Quitting the menu bar app leaves the VM running. |
 | Containers | Check ports, open a local web service, follow logs, open a shell or restart a container. |
 | Images | Pull, inspect, copy a reference or remove an image. **Reload images** bypasses the two-minute cache. |
@@ -71,7 +75,7 @@ Choose **Create and start Colima profile…** from the main menu. The plugin ask
 ## Troubleshooting
 
 - **Grey submenu after a refresh** — Quit and reopen SwiftBar once. For [SwiftBar #515](https://github.com/swiftbar/SwiftBar/issues/515), versions 2.1.0 and 2.1.1 use inline groups. Click to expand them. To force this mode on other SwiftBar versions, rename the file to `container-control.30s.fold.py`.
-- **Startup failed** — Open **Settings and diagnostics → Diagnostics → Start with verbose logging**. Check the latest Colima log and Lima host log. Redact sensitive details before sharing.
+- **Startup failed** — Open **Colima (default) → Diagnostics → Start with verbose logging**. Check the latest Colima log and Lima host log. Redact sensitive details before sharing.
 - **Rosetta warning** — New Apple silicon profiles on macOS 27+ default to VZ with Linux x86_64 translation. Existing profiles retain their settings. A host capability check cannot confirm guest activation.
 - **Docker missing** — Check `docker context ls`. The plugin uses `colima` for default and `colima-NAME` for other profiles. Set `COLIMA_XBAR_DOCKER=0` to skip Docker polling.
 
